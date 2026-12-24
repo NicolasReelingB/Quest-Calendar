@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f4ef">
+  <title>Quest Calendar — Find your next session</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Quest Calendar home"><span class="brand-mark">✦</span> QUEST<span>CALENDAR</span></a>
+      <div class="local-tag"><i></i> SAVED ON THIS DEVICE</div>
+    </header>
+
+    <section class="intro">
+      <div class="eyebrow">THE PARTY PLANNER</div>
+      <h1>When can the party <em>meet?</em></h1>
+      <p>Mark the hours you’re free. The best times for your whole party will rise to the top.</p>
+    </section>
+
+    <section class="weekbar" aria-label="Choose a week">
+      <div class="week-controls">
+        <button class="icon-button" id="prevWeek" aria-label="Previous week">←</button>
+        <div><div class="eyebrow">PLANNING WEEK</div><strong id="weekLabel"></strong></div>
+        <button class="icon-button" id="nextWeek" aria-label="Next week">→</button>
+      </div>
+      <button class="text-button" id="thisWeek">Jump to this week</button>
+    </section>
+
+    <section class="layout">
+      <div class="main-column">
+        <section class="card availability-card">
+          <div class="card-heading">
+            <div><div class="eyebrow">01 / YOUR AVAILABILITY</div><h2>Who’s around?</h2></div>
+            <span class="step-note">Choose a player, then tap the hours they’re free.</span>
+          </div>
+          <div class="players-row">
+            <div class="player-picker" id="playerPicker" aria-label="Choose player"></div>
+            <form class="add-player" id="addPlayerForm"><label class="sr-only" for="playerName">Player name</label><input id="playerName" maxlength="24" placeholder="Add a player…" autocomplete="off"><button type="submit" aria-label="Add player">+</button></form>
+          </div>
+          <div class="calendar-wrap"><div class="calendar" id="calendar" role="grid" aria-label="Weekly availability by day and hour"></div></div>
+          <div class="calendar-foot"><span><b class="legend-dot selected-dot"></b> Free</span><span><b class="legend-dot overlap-dot"></b> Party overlap</span><span class="hint">Tap again to clear</span></div>
+        </section>
+
+        <section class="card results-card">
+          <div class="card-heading">
+            <div><div class="eyebrow">02 / THE SHORTLIST</div><h2>Best times to roll</h2></div>
+            <span class="step-note" id="resultSubhead"></span>
+          </div>
+          <div id="results" class="results"></div>
+        </section>
+      </div>
+
+      <aside class="side-column">
+        <section class="card party-card">
+          <div class="eyebrow">YOUR PARTY</div><h2><span id="partyCount">0</span> adventurers</h2>
+          <p>Add everyone who might join. Their availability is kept separately for each week.</p>
+          <div class="party-list" id="partyList"></div>
+          <button class="clear-button" id="clearWeek">Clear this week’s availability</button>
+        </section>
+        <section class="tip-card"><span class="tip-icon">✧</span><div class="eyebrow">TABLE TIP</div><p>The greenest blocks are your best bet. A tie? Pick the time that works for your busiest player.</p></section>
+        <div class="privacy-note">No accounts or server needed. Your group’s planner data stays in this browser on this device.</div>
+      </aside>
+    </section>
+    <footer>MADE FOR THE FRIENDS WHO KEEP THE CAMPAIGN GOING <span>✦</span></footer>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="supabase-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
