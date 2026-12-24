@@ -79,8 +79,12 @@
     const tag = $('.local-tag');
     if (!tag) return;
     tag.classList.toggle('offline', !online);
-    tag.querySelector('i').style.background = online ? '#77a17a' : '#c3944f';
-    tag.lastChild.textContent = online ? (cloudEnabled ? ' SHARED ONLINE' : ' SHARED ON YOUR NETWORK') : ' THIS BROWSER ONLY';
+    tag.classList.remove('checking', 'local-only');
+    tag.querySelector('i').style.background = online ? '#9db77a' : '#d17c5b';
+    tag.querySelector('span').textContent = cloudEnabled
+      ? (online ? 'SCRYING LINK ACTIVE' : 'SCRYING LINK LOST')
+      : 'LOCAL CHRONICLE';
+    tag.classList.toggle('local-only', !cloudEnabled);
   }
   async function cloudRequest(path, method = 'GET', body) {
     const base = cloud.url.replace(/\/$/, '');
