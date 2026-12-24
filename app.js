@@ -27,6 +27,52 @@
   function timeLabel(hour) { const h = hour % 12 || 12; return `${h}${hour < 12 ? 'am' : 'pm'}`; }
   function slotId(day, hour) { return `${day}-${hour}`; }
   function getVotes(day, hour) { const id = slotId(day,hour); return state.players.reduce((n,p) => n + ((ensureWeek()[p.id] || []).includes(id) ? 1 : 0), 0); }
+  let slotDrag = null;
+  function setLocalSlot(playerId, week, slot, selected) {
+    state.weeks[week] ||= {};
+    state.weeks[week][playerId] ||= [];
+    const slots = state.weeks[week][playerId];
+    const index = slots.indexOf(slot);
+    if (selected && index < 0) slots.push(slot);
+    if (!selected && index >= 0) slots.splice(index, 1);
+  }
+  function saveSlotChanges(playerId, week, changes) {
+    changes.forEach(({ slot, selected }) => setLocalSlot(playerId, week, slot, selected));
+    sendAction({ type:'set-slots', playerId, week, changes }, () => {});
+  }
+  function markDraggedCell(cell) {
+    if (!slotDrag || !cell?.dataset.slot) return;
+    const slot = cell.dataset.slot;
+    const current = (ensureWeek()[slotDrag.playerId] || []).includes(slot);
+    if (current === slotDrag.selected) slotDrag.changes.delete(slot);
+    else slotDrag.changes.set(slot, slotDrag.selected);
+    cell.classList.toggle('drag-preview-on', slotDrag.selected);
+    cell.classList.toggle('drag-preview-off', !slotDrag.selected);
+  }
+  function startSlotDrag(event) {
+    const cell = event.target.closest('.slot');
+    if (!cell || event.button !== 0 || !activePlayer) return;
+    event.preventDefault();
+    cell.focus({ preventScroll:true });
+    slotDrag = {
+      playerId: activePlayer,
+      week: weekKey(),
+      selected: !(ensureWeek()[activePlayer] || []).includes(cell.dataset.slot),
+      changes: new Map()
+    };
+    markDraggedCell(cell);
+  }
+  function continueSlotDrag(event) {
+    if (!slotDrag || !(event.buttons & 1)) return;
+    markDraggedCell(event.target.closest('.slot'));
+  }
+  function finishSlotDrag() {
+    if (!slotDrag) return;
+    const { playerId, week, changes } = slotDrag;
+    slotDrag = null;
+    if (changes.size) saveSlotChanges(playerId, week, [...changes].map(([slot, selected]) => ({ slot, selected })));
+    else renderCalendar();
+  }
   function tell(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),1900); }
   function setConnection(online) {
     serverOnline = online;
@@ -35,40 +81,74 @@
     tag.querySelector('i').style.background = online ? '#77a17a' : '#c3944f';
     tag.lastChild.textContent = online ? (cloudEnabled ? ' SHARED ONLINE' : ' SHARED ON YOUR NETWORK') : ' THIS BROWSER ONLY';
   }
-  async function cloudRequest(method, body) {
+  async function cloudRequest(path, method = 'GET', body) {
     const base = cloud.url.replace(/\/$/, '');
-    const response = await fetch(`${base}/rest/v1/quest_calendar_state?id=eq.1`, {
+    const response = await fetch(`${base}/rest/v1/${path}`, {
       method,
       // Supabase publishable keys are opaque API keys, not JWTs. Send them only
       // in apikey; using one as a Bearer token can fail JWT validation.
-      headers: { apikey: cloud.anonKey, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      headers: {
+        apikey: cloud.anonKey,
+        'Content-Type': 'application/json',
+        ...(method === 'POST' ? { Prefer: 'resolution=merge-duplicates,return=minimal' } : {})
+      },
       ...(body ? { body: JSON.stringify(body) } : {})
     });
     if (!response.ok) throw new Error('Could not reach the shared planner database.');
-    return response.json();
+    if (method === 'GET') return response.json();
+    return [];
   }
   async function readSharedState() {
     if (cloudEnabled) {
-      const rows = await cloudRequest('GET');
-      if (!rows.length) throw new Error('Shared planner row is missing.');
-      return rows[0].state;
+      const [players, slots] = await Promise.all([
+        cloudRequest('quest_calendar_players?select=id%2Cname%2Ccreated_at&order=created_at.asc'),
+        cloudRequest('quest_calendar_availability?select=player_id%2Cweek_start%2Cday%2Chour')
+      ]);
+      const shared = { players: players.map(({ id, name }) => ({ id, name })), weeks: {} };
+      slots.forEach(({ player_id, week_start, day, hour }) => {
+        shared.weeks[week_start] ||= {};
+        shared.weeks[week_start][player_id] ||= [];
+        shared.weeks[week_start][player_id].push(slotId(Number(day), Number(hour)));
+      });
+      return shared;
     }
     const response = await fetch('/api/state', { cache: 'no-store' });
     if (!response.ok) throw new Error();
     return response.json();
   }
+  async function applyCloudAction(action) {
+    if (action.type === 'add-player') {
+      return cloudRequest('quest_calendar_players', 'POST', { id: action.player.id, name: action.player.name });
+    }
+    if (action.type === 'remove-player') {
+      return cloudRequest(`quest_calendar_players?id=eq.${encodeURIComponent(action.playerId)}`, 'DELETE');
+    }
+    if (action.type === 'clear-week') {
+      return cloudRequest(`quest_calendar_availability?week_start=eq.${action.week}`, 'DELETE');
+    }
+    if (action.type === 'set-slots') {
+      const additions = [];
+      const deletions = [];
+      action.changes.forEach(({ slot, selected }) => {
+        const [day, hour] = slot.split('-').map(Number);
+        const filters = `player_id=eq.${encodeURIComponent(action.playerId)}&week_start=eq.${action.week}&day=eq.${day}&hour=eq.${hour}`;
+        if (selected) additions.push({ player_id: action.playerId, week_start: action.week, day, hour });
+        else deletions.push(cloudRequest(`quest_calendar_availability?${filters}`, 'DELETE'));
+      });
+      if (additions.length) {
+        await cloudRequest('quest_calendar_availability?on_conflict=player_id%2Cweek_start%2Cday%2Chour', 'POST', additions);
+      }
+      await Promise.all(deletions);
+      return;
+    }
+    throw new Error('Unsupported shared planner change.');
+  }
   async function sendAction(action, localChange) {
-    let appliedLocally = false;
     if (serverOnline) {
       try {
         if (cloudEnabled) {
-          // Serialize changes through the shared JSON row. Small groups should avoid
-          // simultaneous edits to reduce the chance of two writes racing.
-          localChange();
-          appliedLocally = true;
-          const rows = await cloudRequest('PATCH', { state, updated_at: new Date().toISOString() });
-          if (!rows.length) throw new Error('The shared planner could not save that change.');
-          state = rows[0].state;
+          await applyCloudAction(action);
+          state = await readSharedState();
         } else {
           const response = await fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(action) });
           if (!response.ok) throw new Error('The shared planner could not save that change.');
@@ -77,7 +157,8 @@
         saveLocal(); render(); return;
       } catch (error) { setConnection(false); tell('Server disconnected; saved in this browser only'); }
     }
-    if (!appliedLocally) localChange(); saveLocal(); render();
+    if (!serverOnline) localChange();
+    saveLocal(); render();
   }
 
   function render() {
@@ -98,33 +179,52 @@
   }
   function renderCalendar() {
     const grid=$('#calendar');grid.replaceChildren();
+    grid.addEventListener('pointerdown', startSlotDrag);
+    grid.addEventListener('pointerover', continueSlotDrag);
+    grid.addEventListener('click', event => {
+      const cell = event.target.closest('.slot');
+      if (cell && event.detail === 0) toggleSlot(activePlayer, cell.dataset.slot);
+    });
     const corner=document.createElement('div');corner.className='time-head';corner.textContent='TIME';grid.append(corner);
     const now=new Date();
     DAYS.forEach((day,i)=>{const d=dayDate(i);const head=document.createElement('div');head.className=`cal-head${keyFor(d)===keyFor(now)?' today':''}`;head.textContent=`${day.toUpperCase()} ${d.getDate()}`;grid.append(head);});
     HOURS.forEach(hour=>{
       const label=document.createElement('div');label.className=`time-label${hour%2===0?' major':''}`;label.textContent=hour%2===0?timeLabel(hour):'';grid.append(label);
-      DAYS.forEach((_,day)=>{const cell=document.createElement('button');cell.type='button';const id=slotId(day,hour);const votes=getVotes(day,hour);const selected=activePlayer && (ensureWeek()[activePlayer]||[]).includes(id);cell.className=`slot${selected?' selected':''}${state.players.length>0&&votes===state.players.length?' overlap':''}`;cell.setAttribute('role','gridcell');cell.setAttribute('aria-label',`${shortDate(dayDate(day))}, ${timeLabel(hour)} to ${timeLabel(hour+1)}: ${votes} of ${state.players.length} available`);cell.title=`${votes} of ${state.players.length} available`;cell.disabled=!activePlayer;cell.addEventListener('click',()=>toggleSlot(activePlayer,id));grid.append(cell);});
+      DAYS.forEach((_,day)=>{const cell=document.createElement('button');cell.type='button';const id=slotId(day,hour);const votes=getVotes(day,hour);const selected=activePlayer && (ensureWeek()[activePlayer]||[]).includes(id);cell.dataset.slot=id;cell.className=`slot${selected?' selected':''}${state.players.length>0&&votes===state.players.length?' overlap':''}`;cell.setAttribute('role','gridcell');cell.setAttribute('aria-label',`${shortDate(dayDate(day))}, ${timeLabel(hour)} to ${timeLabel(hour+1)}: ${votes} of ${state.players.length} available`);cell.title=`${votes} of ${state.players.length} available`;cell.disabled=!activePlayer;grid.append(cell);});
     });
   }
   function toggleSlot(playerId,id) {
     if(!playerId)return;
-    const current=(ensureWeek()[playerId]||[]);const isSelected=current.includes(id);
-    sendAction({type:'toggle-slot',week:weekKey(),playerId,slot:id},()=>{const week=ensureWeek();week[playerId] ||= [];const pos=week[playerId].indexOf(id);if(pos<0)week[playerId].push(id);else week[playerId].splice(pos,1);});
+    const current=(ensureWeek()[playerId]||[]).includes(id);
+    saveSlotChanges(playerId, weekKey(), [{ slot:id, selected:!current }]);
   }
   function renderResults() {
     const results=$('#results');results.replaceChildren();
-    const total=state.players.length;$('#resultSubhead').textContent=total?`${total} player${total===1?'':'s'} · ranked by availability`:'Add players to see the best times';
+    const total=state.players.length;$('#resultSubhead').textContent=total?`${total} player${total===1?'':'s'} · continuous windows ranked by availability`:'Add players to see the best times';
     if(!total){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='Once your party has marked a few hours, the strongest options will show up here.';results.append(empty);return;}
-    const slots=[];DAYS.forEach((_,day)=>HOURS.forEach(hour=>{const votes=getVotes(day,hour);if(votes>0)slots.push({day,hour,votes});}));
-    slots.sort((a,b)=>b.votes-a.votes||a.day-b.day||a.hour-b.hour);
-    if(!slots.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='No one has marked time yet. Pick a player above and tap the hours they’re free.';results.append(empty);return;}
-    slots.slice(0,8).forEach((s,i)=>{const row=document.createElement('div');row.className=`result-row${i===0?' best':''}`;const rank=document.createElement('span');rank.className='result-rank';rank.textContent=String(i+1).padStart(2,'0');const info=document.createElement('div');const date=document.createElement('div');date.className='result-date';date.textContent=prettyDate(dayDate(s.day),{weekday:'long',month:'short',day:'numeric'});const time=document.createElement('div');time.className='result-time';time.textContent=`${timeLabel(s.hour)} – ${timeLabel(s.hour+1)}`;info.append(date,time);const votes=document.createElement('span');votes.className='result-votes';votes.textContent=`${s.votes} / ${total} free`;row.append(rank,info,votes);results.append(row);});
+    const windows=[];
+    DAYS.forEach((_,day)=>{
+      let run=null;
+      const finish=()=>{if(run)windows.push(run);run=null;};
+      HOURS.forEach(hour=>{
+        const votes=getVotes(day,hour);
+        if(!votes){finish();return;}
+        if(run&&run.votes===votes&&run.endHour===hour)run.endHour=hour+1;
+        else{finish();run={day,startHour:hour,endHour:hour+1,votes};}
+      });
+      finish();
+    });
+    windows.sort((a,b)=>b.votes-a.votes||(b.endHour-b.startHour)-(a.endHour-a.startHour)||a.day-b.day||a.startHour-b.startHour);
+    if(!windows.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='No one has marked time yet. Pick a player above and tap the hours they’re free.';results.append(empty);return;}
+    windows.slice(0,8).forEach((s,i)=>{const row=document.createElement('div');row.className=`result-row${i===0?' best':''}`;const rank=document.createElement('span');rank.className='result-rank';rank.textContent=String(i+1).padStart(2,'0');const info=document.createElement('div');const date=document.createElement('div');date.className='result-date';date.textContent=prettyDate(dayDate(s.day),{weekday:'long',month:'short',day:'numeric'});const time=document.createElement('div');time.className='result-time';time.textContent=`${timeLabel(s.startHour)} – ${timeLabel(s.endHour)}`;info.append(date,time);const votes=document.createElement('span');votes.className='result-votes';votes.textContent=`${s.votes} / ${total} free`;row.append(rank,info,votes);results.append(row);});
   }
   $('#addPlayerForm').addEventListener('submit',e=>{e.preventDefault();const input=$('#playerName');const name=input.value.trim();if(!name)return;if(state.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){tell('That player is already in the party');return;}const player={id:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,name};activePlayer=player.id;input.value='';sendAction({type:'add-player',player},()=>state.players.push(player));tell(`${name} added to the party`);});
   $('#prevWeek').addEventListener('click',()=>{weekStart.setDate(weekStart.getDate()-7);render();});
   $('#nextWeek').addEventListener('click',()=>{weekStart.setDate(weekStart.getDate()+7);render();});
   $('#thisWeek').addEventListener('click',()=>{weekStart=mondayOf(new Date());render();});
   $('#clearWeek').addEventListener('click',()=>sendAction({type:'clear-week',week:weekKey()},()=>{state.weeks[weekKey()]={};}));
+  window.addEventListener('pointerup', finishSlotDrag);
+  window.addEventListener('pointercancel', finishSlotDrag);
   render();
   if (cloudEnabled) {
     readSharedState().then(shared=>{state=shared;saveLocal();setConnection(true);render();}).catch(error=>{setConnection(false);tell('Online planner setup needs attention');console.error(error);});

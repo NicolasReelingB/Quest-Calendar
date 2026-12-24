@@ -46,6 +46,20 @@ function applyAction(state, action) {
     const slots = state.weeks[weekKey][action.playerId];
     const index = slots.indexOf(action.slot);
     if (index < 0) slots.push(action.slot); else slots.splice(index, 1);
+  } else if (action.type === 'set-slots') {
+    const weekKey = String(action.week || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekKey) || !state.players.some(p => p.id === action.playerId) || !Array.isArray(action.changes)) throw new Error('Invalid availability change.');
+    for (const change of action.changes) {
+      if (!change || !/^[0-6]-(?:[8-9]|1[0-9]|2[0-3])$/.test(change.slot) || typeof change.selected !== 'boolean') throw new Error('Invalid availability slot.');
+    }
+    state.weeks[weekKey] ||= {};
+    state.weeks[weekKey][action.playerId] ||= [];
+    const slots = state.weeks[weekKey][action.playerId];
+    for (const { slot, selected } of action.changes) {
+      const index = slots.indexOf(slot);
+      if (selected && index < 0) slots.push(slot);
+      if (!selected && index >= 0) slots.splice(index, 1);
+    }
   } else if (action.type === 'clear-week') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(action.week || ''))) throw new Error('Invalid week.');
     state.weeks[action.week] = {};

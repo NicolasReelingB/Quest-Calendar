@@ -1,19 +1,30 @@
--- Run this in the Supabase SQL Editor for a public, link-accessible group planner.
-create table if not exists public.quest_calendar_state (
-  id integer primary key check (id = 1),
-  state jsonb not null default '{"players":[],"weeks":{}}'::jsonb,
-  updated_at timestamptz not null default now()
+-- Fresh setup for a public, link-accessible group planner.
+-- Anyone with the link can read and change the party and availability.
+create table if not exists public.quest_calendar_players (
+  id text primary key,
+  name text not null check (length(trim(name)) between 1 and 24),
+  created_at timestamptz not null default now()
 );
+create unique index if not exists quest_calendar_players_name_ci
+  on public.quest_calendar_players (lower(name));
 
-insert into public.quest_calendar_state (id, state)
-values (1, '{"players":[],"weeks":{}}'::jsonb)
-on conflict (id) do nothing;
+create table if not exists public.quest_calendar_availability (
+  player_id text not null references public.quest_calendar_players(id) on delete cascade,
+  week_start date not null,
+  day smallint not null check (day between 0 and 6),
+  hour smallint not null check (hour between 8 and 23),
+  primary key (player_id, week_start, day, hour)
+);
+create index if not exists quest_calendar_availability_week_idx
+  on public.quest_calendar_availability (week_start, day, hour);
 
-alter table public.quest_calendar_state enable row level security;
-drop policy if exists "Anyone can read the group planner" on public.quest_calendar_state;
-drop policy if exists "Anyone can update the group planner" on public.quest_calendar_state;
-create policy "Anyone can read the group planner"
-  on public.quest_calendar_state for select to anon using (id = 1);
-create policy "Anyone can update the group planner"
-  on public.quest_calendar_state for update to anon using (id = 1) with check (id = 1);
-grant select, update on public.quest_calendar_state to anon;
+alter table public.quest_calendar_players enable row level security;
+alter table public.quest_calendar_availability enable row level security;
+drop policy if exists "Anyone can manage planner players" on public.quest_calendar_players;
+create policy "Anyone can manage planner players"
+  on public.quest_calendar_players for all to anon using (true) with check (true);
+drop policy if exists "Anyone can manage planner availability" on public.quest_calendar_availability;
+create policy "Anyone can manage planner availability"
+  on public.quest_calendar_availability for all to anon using (true) with check (true);
+grant select, insert, update, delete on public.quest_calendar_players to anon;
+grant select, insert, update, delete on public.quest_calendar_availability to anon;
