@@ -1,6 +1,5 @@
-// Fill these in from Supabase: Project Settings > API.
-// The publishable/anon key is intended for browser use when paired with RLS.
+// The publishable key is public by design. Keep database access restricted with RLS.
 window.QUEST_CALENDAR_SUPABASE = {
-  url: '',
-  anonKey: ''
+  url: 'https://diudijtwukchyefkfowf.supabase.co',
+  anonKey: 'sb_publishable_hiNlmVObMcx8GNrwx997OQ_ZUe87xUK'
 };

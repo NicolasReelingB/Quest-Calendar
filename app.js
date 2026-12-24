@@ -39,7 +39,9 @@
     const base = cloud.url.replace(/\/$/, '');
     const response = await fetch(`${base}/rest/v1/quest_calendar_state?id=eq.1`, {
       method,
-      headers: { apikey: cloud.anonKey, Authorization: `Bearer ${cloud.anonKey}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      // Supabase publishable keys are opaque API keys, not JWTs. Send them only
+      // in apikey; using one as a Bearer token can fail JWT validation.
+      headers: { apikey: cloud.anonKey, 'Content-Type': 'application/json', Prefer: 'return=representation' },
       ...(body ? { body: JSON.stringify(body) } : {})
     });
     if (!response.ok) throw new Error('Could not reach the shared planner database.');
