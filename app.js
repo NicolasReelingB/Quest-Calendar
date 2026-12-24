@@ -128,8 +128,8 @@
     if (action.type === 'remove-player') {
       return cloudRequest(`quest_calendar_players?id=eq.${encodeURIComponent(action.playerId)}`, 'DELETE');
     }
-    if (action.type === 'clear-week') {
-      return cloudRequest(`quest_calendar_availability?week_start=eq.${action.week}`, 'DELETE');
+    if (action.type === 'clear-player-week') {
+      return cloudRequest(`quest_calendar_availability?player_id=eq.${encodeURIComponent(action.playerId)}&week_start=eq.${action.week}`, 'DELETE');
     }
     if (action.type === 'set-slots') {
       const additions = [];
@@ -227,7 +227,15 @@
   $('#prevWeek').addEventListener('click',()=>{weekStart.setDate(weekStart.getDate()-7);render();});
   $('#nextWeek').addEventListener('click',()=>{weekStart.setDate(weekStart.getDate()+7);render();});
   $('#thisWeek').addEventListener('click',()=>{weekStart=mondayOf(new Date());render();});
-  $('#clearWeek').addEventListener('click',()=>sendAction({type:'clear-week',week:weekKey()},()=>{state.weeks[weekKey()]={};}));
+  $('#clearWeek').addEventListener('click',()=>{
+    if (!activePlayer) return;
+    const playerId = activePlayer;
+    const week = weekKey();
+    sendAction({type:'clear-player-week',playerId,week},()=>{
+      state.weeks[week] ||= {};
+      state.weeks[week][playerId] = [];
+    });
+  });
   window.addEventListener('pointerup', finishSlotDrag);
   window.addEventListener('pointercancel', finishSlotDrag);
   render();

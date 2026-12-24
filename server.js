@@ -60,9 +60,10 @@ function applyAction(state, action) {
       if (selected && index < 0) slots.push(slot);
       if (!selected && index >= 0) slots.splice(index, 1);
     }
-  } else if (action.type === 'clear-week') {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(action.week || ''))) throw new Error('Invalid week.');
-    state.weeks[action.week] = {};
+  } else if (action.type === 'clear-player-week') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(action.week || '')) || !state.players.some(p => p.id === action.playerId)) throw new Error('Invalid player or week.');
+    state.weeks[action.week] ||= {};
+    state.weeks[action.week][action.playerId] = [];
   } else throw new Error('Unknown action.');
 }
 function serveFile(req, res) {
