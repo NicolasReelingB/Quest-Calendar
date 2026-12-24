@@ -77,6 +77,7 @@
   function setConnection(online) {
     serverOnline = online;
     const tag = $('.local-tag');
+    if (!tag) return;
     tag.classList.toggle('offline', !online);
     tag.querySelector('i').style.background = online ? '#77a17a' : '#c3944f';
     tag.lastChild.textContent = online ? (cloudEnabled ? ' SHARED ONLINE' : ' SHARED ON YOUR NETWORK') : ' THIS BROWSER ONLY';
