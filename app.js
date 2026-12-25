@@ -27,6 +27,10 @@
   function timeLabel(hour) { const h = hour % 12 || 12; return `${h}${hour < 12 ? 'am' : 'pm'}`; }
   function slotId(day, hour) { return `${day}-${hour}`; }
   function getVotes(day, hour) { const id = slotId(day,hour); return state.players.reduce((n,p) => n + ((ensureWeek()[p.id] || []).includes(id) ? 1 : 0), 0); }
+  function availablePlayers(day, hour) {
+    const id = slotId(day, hour);
+    return state.players.filter(player => (ensureWeek()[player.id] || []).includes(id));
+  }
   let slotDrag = null;
   function setLocalSlot(playerId, week, slot, selected) {
     state.weeks[week] ||= {};
@@ -195,7 +199,7 @@
     DAYS.forEach((day,i)=>{const d=dayDate(i);const head=document.createElement('div');head.className=`cal-head${keyFor(d)===keyFor(now)?' today':''}`;head.textContent=`${day.toUpperCase()} ${d.getDate()}`;grid.append(head);});
     HOURS.forEach(hour=>{
       const label=document.createElement('div');label.className=`time-label${hour%2===0?' major':''}`;label.textContent=hour%2===0?timeLabel(hour):'';grid.append(label);
-      DAYS.forEach((_,day)=>{const cell=document.createElement('button');cell.type='button';const id=slotId(day,hour);const votes=getVotes(day,hour);const selected=activePlayer && (ensureWeek()[activePlayer]||[]).includes(id);cell.dataset.slot=id;cell.className=`slot${selected?' selected':''}${state.players.length>0&&votes===state.players.length?' overlap':''}`;cell.setAttribute('role','gridcell');cell.setAttribute('aria-label',`${shortDate(dayDate(day))}, ${timeLabel(hour)} to ${timeLabel(hour+1)}: ${votes} of ${state.players.length} available`);cell.title=`${votes} of ${state.players.length} available`;cell.disabled=!activePlayer;grid.append(cell);});
+      DAYS.forEach((_,day)=>{const cell=document.createElement('button');cell.type='button';const id=slotId(day,hour);const votes=getVotes(day,hour);const names=availablePlayers(day,hour).map(player=>player.name);const selected=activePlayer && (ensureWeek()[activePlayer]||[]).includes(id);const detail=`${shortDate(dayDate(day))}, ${timeLabel(hour)} to ${timeLabel(hour+1)}: ${votes} of ${state.players.length} available. Available: ${names.length?names.join(', '):'no one'}.`;cell.dataset.slot=id;cell.className=`slot${selected?' selected':''}${state.players.length>0&&votes===state.players.length?' overlap':''}`;cell.setAttribute('role','gridcell');cell.setAttribute('aria-label',detail);cell.title=detail;cell.disabled=!activePlayer;grid.append(cell);});
     });
   }
   function toggleSlot(playerId,id) {
@@ -214,14 +218,14 @@
       HOURS.forEach(hour=>{
         const votes=getVotes(day,hour);
         if(!votes){finish();return;}
-        if(run&&run.votes===votes&&run.endHour===hour)run.endHour=hour+1;
-        else{finish();run={day,startHour:hour,endHour:hour+1,votes};}
+        if(run&&run.votes===votes&&run.endHour===hour){run.endHour=hour+1;run.hours.push(hour);}
+        else{finish();run={day,startHour:hour,endHour:hour+1,votes,hours:[hour]};}
       });
       finish();
     });
     windows.sort((a,b)=>b.votes-a.votes||(b.endHour-b.startHour)-(a.endHour-a.startHour)||a.day-b.day||a.startHour-b.startHour);
     if(!windows.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='No one has marked time yet. Pick a player above and tap the hours they’re free.';results.append(empty);return;}
-    windows.slice(0,8).forEach((s,i)=>{const row=document.createElement('div');row.className=`result-row${i===0?' best':''}`;const rank=document.createElement('span');rank.className='result-rank';rank.textContent=String(i+1).padStart(2,'0');const info=document.createElement('div');const date=document.createElement('div');date.className='result-date';date.textContent=prettyDate(dayDate(s.day),{weekday:'long',month:'short',day:'numeric'});const time=document.createElement('div');time.className='result-time';time.textContent=`${timeLabel(s.startHour)} – ${timeLabel(s.endHour)}`;info.append(date,time);const votes=document.createElement('span');votes.className='result-votes';votes.textContent=`${s.votes} / ${total} free`;row.append(rank,info,votes);results.append(row);});
+    windows.slice(0,8).forEach((s,i)=>{const row=document.createElement('div');row.className=`result-row${i===0?' best':''}`;const rank=document.createElement('span');rank.className='result-rank';rank.textContent=String(i+1).padStart(2,'0');const info=document.createElement('div');const date=document.createElement('div');date.className='result-date';date.textContent=prettyDate(dayDate(s.day),{weekday:'long',month:'short',day:'numeric'});const time=document.createElement('div');time.className='result-time';time.textContent=`${timeLabel(s.startHour)} – ${timeLabel(s.endHour)}`;const common=state.players.filter(player=>s.hours.every(hour=>(ensureWeek()[player.id]||[]).includes(slotId(s.day,hour))));const commonIds=new Set(common.map(player=>player.id));const changes=s.hours.map(hour=>{const names=state.players.filter(player=>!commonIds.has(player.id)&&(ensureWeek()[player.id]||[]).includes(slotId(s.day,hour))).map(player=>player.name);return names.length?`${timeLabel(hour)}–${timeLabel(hour+1)} ${names.join(', ')}`:null;}).filter(Boolean);const attendees=document.createElement('div');attendees.className='result-players';attendees.textContent=common.length?`Available throughout: ${common.map(player=>player.name).join(', ')}${changes.length?`. By hour: ${changes.join('; ')}.`:'.'}`:`Available by hour: ${changes.join('; ')}.`;info.append(date,time,attendees);const votes=document.createElement('span');votes.className='result-votes';votes.textContent=`${s.votes} / ${total} free`;row.append(rank,info,votes);results.append(row);});
   }
   $('#addPlayerForm').addEventListener('submit',e=>{e.preventDefault();const input=$('#playerName');const name=input.value.trim();if(!name)return;if(state.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){tell('That player is already in the party');return;}const player={id:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,name};activePlayer=player.id;input.value='';sendAction({type:'add-player',player},()=>state.players.push(player));tell(`${name} added to the party`);});
   $('#prevWeek').addEventListener('click',()=>{weekStart.setDate(weekStart.getDate()-7);render();});
