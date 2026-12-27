@@ -27,6 +27,11 @@
         <button class="icon-button" id="nextWeek" aria-label="Next week">→</button>
       </div>
       <button class="text-button" id="thisWeek">Jump to this week</button>
+      <div class="week-settings">
+        <label for="timeZone">Group time zone</label>
+        <select id="timeZone" aria-label="Group time zone"></select>
+        <button class="text-button" id="copyGroupLink" type="button">Copy group link</button>
+      </div>
     </section>
 
     <section class="layout">
@@ -40,6 +45,7 @@
             <div class="player-picker" id="playerPicker" aria-label="Choose player"></div>
             <form class="add-player" id="addPlayerForm"><label class="sr-only" for="playerName">Player name</label><input id="playerName" maxlength="24" placeholder="Add a player…" autocomplete="off"><button type="submit" aria-label="Add player">+</button></form>
           </div>
+          <button class="text-button carry-button" id="carryLastWeek" type="button">Bring last week’s times forward for selected player</button>
           <div class="calendar-wrap"><div class="calendar" id="calendar" role="grid" aria-label="Weekly availability by day and hour"></div></div>
           <div class="calendar-foot"><span><b class="legend-dot selected-dot"></b> Free</span><span><b class="legend-dot overlap-dot"></b> Party overlap</span><span class="hint">Click or drag to mark; repeat to clear</span></div>
         </section>
@@ -47,7 +53,7 @@
         <section class="card results-card">
           <div class="card-heading">
             <div><div class="eyebrow">02 / THE SHORTLIST</div><h2>Best times to roll</h2></div>
-            <span class="step-note" id="resultSubhead"></span>
+            <div class="result-controls"><span class="step-note" id="resultSubhead"></span><label for="minSessionLength">Minimum session</label><select id="minSessionLength"><option value="1">1 hour</option><option value="2">2 hours</option><option value="3">3 hours</option><option value="4">4 hours</option><option value="5">5 hours</option><option value="6">6 hours</option></select><button class="text-button" id="copySummary" type="button">Copy shortlist</button></div>
           </div>
           <div id="results" class="results"></div>
         </section>

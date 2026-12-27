@@ -4,11 +4,14 @@
   const HOURS = Array.from({ length: 16 }, (_, i) => i + 8); // 08:00–23:00
   const COLORS = ['#e8eee2', '#eee8df', '#e6ebef', '#eee5e8', '#e8e7ef', '#ecebdc'];
   const $ = (s) => document.querySelector(s);
+  const supportedTimeZone = (zone) => { try { new Intl.DateTimeFormat('en', { timeZone:zone }).format(); return true; } catch (_) { return false; } };
+  let timeZone = new URLSearchParams(location.search).get('tz');
+  if (!supportedTimeZone(timeZone)) timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   let state = loadLocal();
   let serverOnline = false;
   const cloud = window.QUEST_CALENDAR_SUPABASE || {};
   const cloudEnabled = Boolean(cloud.url && cloud.anonKey);
-  let weekStart = mondayOf(new Date());
+  let weekStart = mondayOf(todayInTimeZone());
   let activePlayer = state.players[0]?.id || null;
   let toastTimer;
 
@@ -17,13 +20,16 @@
     return { players: [], weeks: {} };
   }
   function saveLocal() { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
-  function mondayOf(date) { const d = new Date(date); d.setHours(0,0,0,0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; }
-  function keyFor(date) { return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`; }
+  function todayInTimeZone() { const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value])); return new Date(Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day))); }
+  function mondayOf(date) { const d = new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d; }
+  function keyFor(date) { return `${date.getUTCFullYear()}-${String(date.getUTCMonth()+1).padStart(2,'0')}-${String(date.getUTCDate()).padStart(2,'0')}`; }
   function weekKey() { return keyFor(weekStart); }
   function ensureWeek() { const key = weekKey(); state.weeks[key] ||= {}; return state.weeks[key]; }
-  function prettyDate(date, options) { return new Intl.DateTimeFormat(undefined, options).format(date); }
-  function shortDate(date) { return `${DAYS[(date.getDay()+6)%7]} ${prettyDate(date,{month:'short',day:'numeric'})}`; }
-  function dayDate(index) { const d = new Date(weekStart); d.setDate(d.getDate()+index); return d; }
+  function copyText(value) { if (!navigator.clipboard?.writeText) return tell('Clipboard access is unavailable'); navigator.clipboard.writeText(value).then(()=>tell('Copied to clipboard')).catch(()=>tell('Could not copy; please copy it manually')); }
+  function setTimeZone(zone) { if (!supportedTimeZone(zone)) return; timeZone=zone; const url=new URL(location.href); url.searchParams.set('tz',zone); history.replaceState(null,'',url); weekStart=mondayOf(todayInTimeZone()); render(); }
+  function prettyDate(date, options) { return new Intl.DateTimeFormat(undefined, {...options,timeZone:'UTC'}).format(date); }
+  function shortDate(date) { return `${DAYS[(date.getUTCDay()+6)%7]} ${prettyDate(date,{month:'short',day:'numeric'})}`; }
+  function dayDate(index) { const d = new Date(weekStart); d.setUTCHours(12,0,0,0); d.setUTCDate(d.getUTCDate()+index); return d; }
   function timeLabel(hour) { const h = hour % 12 || 12; return `${h}${hour < 12 ? 'am' : 'pm'}`; }
   function slotId(day, hour) { return `${day}-${hour}`; }
   function getVotes(day, hour) { const id = slotId(day,hour); return state.players.reduce((n,p) => n + ((ensureWeek()[p.id] || []).includes(id) ? 1 : 0), 0); }
@@ -171,8 +177,9 @@
   }
 
   function render() {
-    const end = new Date(weekStart); end.setDate(end.getDate()+6);
+    const end = new Date(weekStart); end.setUTCDate(end.getUTCDate()+6);
     $('#weekLabel').textContent = `${prettyDate(weekStart,{month:'long',day:'numeric'})} – ${prettyDate(end,{month:'long',day:'numeric',year:'numeric'})}`;
+    $('#timeZone').value = timeZone;
     renderPlayers(); renderParty(); renderCalendar(); renderResults();
   }
   function renderPlayers() {
@@ -195,7 +202,7 @@
       if (cell && event.detail === 0) toggleSlot(activePlayer, cell.dataset.slot);
     });
     const corner=document.createElement('div');corner.className='time-head';corner.textContent='TIME';grid.append(corner);
-    const now=new Date();
+    const now=todayInTimeZone();
     DAYS.forEach((day,i)=>{const d=dayDate(i);const head=document.createElement('div');head.className=`cal-head${keyFor(d)===keyFor(now)?' today':''}`;head.textContent=`${day.toUpperCase()} ${d.getDate()}`;grid.append(head);});
     HOURS.forEach(hour=>{
       const label=document.createElement('div');label.className=`time-label${hour%2===0?' major':''}`;label.textContent=hour%2===0?timeLabel(hour):'';grid.append(label);
@@ -225,12 +232,35 @@
     });
     windows.sort((a,b)=>b.votes-a.votes||(b.endHour-b.startHour)-(a.endHour-a.startHour)||a.day-b.day||a.startHour-b.startHour);
     if(!windows.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='No one has marked time yet. Pick a player above and tap the hours they’re free.';results.append(empty);return;}
-    windows.slice(0,8).forEach((s,i)=>{const row=document.createElement('div');row.className=`result-row${i===0?' best':''}`;const rank=document.createElement('span');rank.className='result-rank';rank.textContent=String(i+1).padStart(2,'0');const info=document.createElement('div');const date=document.createElement('div');date.className='result-date';date.textContent=prettyDate(dayDate(s.day),{weekday:'long',month:'short',day:'numeric'});const time=document.createElement('div');time.className='result-time';time.textContent=`${timeLabel(s.startHour)} – ${timeLabel(s.endHour)}`;const common=state.players.filter(player=>s.hours.every(hour=>(ensureWeek()[player.id]||[]).includes(slotId(s.day,hour))));const commonIds=new Set(common.map(player=>player.id));const changes=s.hours.map(hour=>{const names=state.players.filter(player=>!commonIds.has(player.id)&&(ensureWeek()[player.id]||[]).includes(slotId(s.day,hour))).map(player=>player.name);return names.length?`${timeLabel(hour)}–${timeLabel(hour+1)} ${names.join(', ')}`:null;}).filter(Boolean);const attendees=document.createElement('div');attendees.className='result-players';attendees.textContent=common.length?`Available throughout: ${common.map(player=>player.name).join(', ')}${changes.length?`. By hour: ${changes.join('; ')}.`:'.'}`:`Available by hour: ${changes.join('; ')}.`;info.append(date,time,attendees);const votes=document.createElement('span');votes.className='result-votes';votes.textContent=`${s.votes} / ${total} free`;row.append(rank,info,votes);results.append(row);});
+    const minimum=Number($('#minSessionLength').value||1), eligible=windows.filter(s=>s.endHour-s.startHour>=minimum);
+    if(!eligible.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent=`No suggested windows are at least ${minimum} hour${minimum===1?'':'s'} long. Try a shorter session length.`;results.append(empty);return;}
+    eligible.slice(0,8).forEach((s,i)=>{const row=document.createElement('div');row.className=`result-row${i===0?' best':''}`;const rank=document.createElement('span');rank.className='result-rank';rank.textContent=String(i+1).padStart(2,'0');const info=document.createElement('div');const date=document.createElement('div');date.className='result-date';date.textContent=prettyDate(dayDate(s.day),{weekday:'long',month:'short',day:'numeric'});const time=document.createElement('div');time.className='result-time';time.textContent=`${timeLabel(s.startHour)} – ${timeLabel(s.endHour)}`;const common=state.players.filter(player=>s.hours.every(hour=>(ensureWeek()[player.id]||[]).includes(slotId(s.day,hour))));const commonIds=new Set(common.map(player=>player.id));const changes=s.hours.map(hour=>{const names=state.players.filter(player=>!commonIds.has(player.id)&&(ensureWeek()[player.id]||[]).includes(slotId(s.day,hour))).map(player=>player.name);return names.length?`${timeLabel(hour)}–${timeLabel(hour+1)} ${names.join(', ')}`:null;}).filter(Boolean);const attendees=document.createElement('div');attendees.className='result-players';attendees.textContent=common.length?`Available throughout: ${common.map(player=>player.name).join(', ')}${changes.length?`. By hour: ${changes.join('; ')}.`:'.'}`:`Available by hour: ${changes.join('; ')}.`;info.append(date,time,attendees);const votes=document.createElement('span');votes.className='result-votes';votes.textContent=`${s.votes} / ${total} free`;row.append(rank,info,votes);results.append(row);});
   }
   $('#addPlayerForm').addEventListener('submit',e=>{e.preventDefault();const input=$('#playerName');const name=input.value.trim();if(!name)return;if(state.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){tell('That player is already in the party');return;}const player={id:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,name};activePlayer=player.id;input.value='';sendAction({type:'add-player',player},()=>state.players.push(player));tell(`${name} added to the party`);});
-  $('#prevWeek').addEventListener('click',()=>{weekStart.setDate(weekStart.getDate()-7);render();});
-  $('#nextWeek').addEventListener('click',()=>{weekStart.setDate(weekStart.getDate()+7);render();});
-  $('#thisWeek').addEventListener('click',()=>{weekStart=mondayOf(new Date());render();});
+  const commonZones=['UTC','America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','Europe/Paris','Europe/Berlin','Asia/Dubai','Asia/Kolkata','Asia/Tokyo','Australia/Sydney','Pacific/Auckland'];
+  const zones=[...new Set([timeZone,...commonZones])].filter(supportedTimeZone);
+  zones.forEach(zone=>{const option=document.createElement('option');option.value=zone;option.textContent=zone.replaceAll('_',' ');$('#timeZone').append(option);});
+  $('#timeZone').addEventListener('change',event=>setTimeZone(event.target.value));
+  $('#copyGroupLink').addEventListener('click',()=>{const url=new URL(location.href);url.searchParams.set('tz',timeZone);copyText(url.href);});
+  $('#minSessionLength').addEventListener('change',renderResults);
+  $('#copySummary').addEventListener('click',()=>{
+    const rows=[...document.querySelectorAll('#results .result-row')].map(row=>row.innerText.replace(/\n+/g,' · '));
+    if(!rows.length)return tell('There are no suggested times to copy yet');
+    copyText(`Quest Calendar shortlist (${timeZone})\n${rows.join('\n')}`);
+  });
+  $('#carryLastWeek').addEventListener('click',()=>{
+    if(!activePlayer)return tell('Choose a player first');
+    const previous=new Date(weekStart);previous.setUTCDate(previous.getUTCDate()-7);
+    const source=state.weeks[keyFor(previous)]?.[activePlayer]||[];
+    const current=ensureWeek()[activePlayer]||[];
+    if(current.length&&!confirm('Replace this selected player’s availability for this week with their times from last week?'))return;
+    const changes=[];DAYS.forEach((_,day)=>HOURS.forEach(hour=>{const slot=slotId(day,hour);changes.push({slot,selected:source.includes(slot)});}));
+    saveSlotChanges(activePlayer,weekKey(),changes);
+    tell(source.length?'Last week’s times copied for the selected player':'No times were marked for this player last week');
+  });
+  $('#prevWeek').addEventListener('click',()=>{weekStart.setUTCDate(weekStart.getUTCDate()-7);render();});
+  $('#nextWeek').addEventListener('click',()=>{weekStart.setUTCDate(weekStart.getUTCDate()+7);render();});
+  $('#thisWeek').addEventListener('click',()=>{weekStart=mondayOf(todayInTimeZone());render();});
   $('#clearWeek').addEventListener('click',()=>{
     if (!activePlayer) return;
     const playerId = activePlayer;

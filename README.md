@@ -8,7 +8,9 @@ The browser refreshes shared state every 2.5 seconds. Individual player and avai
 
 ## Time zones
 
-Availability hours currently use each viewer’s local browser time. International players should agree on a single reference time zone before marking slots. The app does not yet label or convert a group time zone.
+The group time zone is selected in the planner and shared through the **Copy group link** button. Everyone should use that link so calendar dates and availability hours have the same reference. The timezone is part of the URL; if the host changes it, share the updated link.
+
+The shortlist can be filtered by minimum session length, and **Copy shortlist** copies the visible recommendations and player names for group chat. Each selected player can bring their own previous week’s availability forward without changing anyone else’s schedule.
 
 ## Local use
 
