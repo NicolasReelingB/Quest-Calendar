@@ -14,6 +14,10 @@
   let weekStart = mondayOf(todayInTimeZone());
   let activePlayer = state.players[0]?.id || null;
   let toastTimer;
+  let actionQueue = Promise.resolve();
+  let pendingWrites = 0;
+  let localRevision = 0;
+  let pollInFlight = false;
 
   function loadLocal() {
     try { const value = JSON.parse(localStorage.getItem(STORE_KEY)); if (value && Array.isArray(value.players) && value.weeks) return value; } catch (_) {}
@@ -47,8 +51,9 @@
     if (!selected && index >= 0) slots.splice(index, 1);
   }
   function saveSlotChanges(playerId, week, changes) {
-    changes.forEach(({ slot, selected }) => setLocalSlot(playerId, week, slot, selected));
-    sendAction({ type:'set-slots', playerId, week, changes }, () => {});
+    sendAction({ type:'set-slots', playerId, week, changes }, () => {
+      changes.forEach(({ slot, selected }) => setLocalSlot(playerId, week, slot, selected));
+    });
   }
   function markDraggedCell(cell) {
     if (!slotDrag || !cell?.dataset.slot) return;
@@ -158,22 +163,23 @@
     }
     throw new Error('Unsupported shared planner change.');
   }
-  async function sendAction(action, localChange) {
-    if (serverOnline) {
+  function sendAction(action, localChange) {
+    localChange?.();
+    localRevision++;
+    saveLocal();
+    render();
+    pendingWrites++;
+    actionQueue = actionQueue.then(async()=>{
+      if (!serverOnline) return;
       try {
-        if (cloudEnabled) {
-          await applyCloudAction(action);
-          state = await readSharedState();
-        } else {
+        if (cloudEnabled) await applyCloudAction(action);
+        else {
           const response = await fetch('/api/action', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(action) });
           if (!response.ok) throw new Error('The shared planner could not save that change.');
-          state = await response.json();
         }
-        saveLocal(); render(); return;
-      } catch (error) { setConnection(false); tell('Server disconnected; saved in this browser only'); }
-    }
-    if (!serverOnline) localChange();
-    saveLocal(); render();
+      } catch (_) { setConnection(false); tell('Server disconnected; saved in this browser only'); }
+    }).finally(()=>{ pendingWrites--; });
+    return actionQueue;
   }
 
   function render() {
@@ -274,9 +280,17 @@
   window.addEventListener('pointercancel', finishSlotDrag);
   render();
   if (cloudEnabled) {
-    readSharedState().then(shared=>{state=shared;saveLocal();setConnection(true);render();}).catch(error=>{setConnection(false);tell('Online planner setup needs attention');console.error(error);});
+    const revision=localRevision;
+    readSharedState().then(shared=>{setConnection(true);if(revision===localRevision&&!pendingWrites&&!slotDrag){state=shared;saveLocal();render();}}).catch(error=>{setConnection(false);tell('Online planner setup needs attention');console.error(error);});
   } else {
-    fetch('/api/state').then(response=>{if(!response.ok)throw new Error();return response.json();}).then(shared=>{state=shared;saveLocal();setConnection(true);render();}).catch(()=>setConnection(false));
+    const revision=localRevision;
+    fetch('/api/state').then(response=>{if(!response.ok)throw new Error();return response.json();}).then(shared=>{setConnection(true);if(revision===localRevision&&!pendingWrites&&!slotDrag){state=shared;saveLocal();render();}}).catch(()=>setConnection(false));
   }
-  setInterval(async()=>{if(!serverOnline)return;try{state=await readSharedState();saveLocal();render();}catch(_){setConnection(false);}},2500);
+  setInterval(async()=>{
+    if(!serverOnline||pendingWrites||slotDrag||pollInFlight)return;
+    pollInFlight=true;const revision=localRevision;
+    try{const shared=await readSharedState();if(revision===localRevision&&!pendingWrites&&!slotDrag&&JSON.stringify(shared)!==JSON.stringify(state)){state=shared;saveLocal();render();}}
+    catch(_){setConnection(false);}
+    finally{pollInFlight=false;}
+  },4000);
 })();
