@@ -58,11 +58,24 @@
   function markDraggedCell(cell) {
     if (!slotDrag || !cell?.dataset.slot) return;
     const slot = cell.dataset.slot;
-    const current = (ensureWeek()[slotDrag.playerId] || []).includes(slot);
-    if (current === slotDrag.selected) slotDrag.changes.delete(slot);
-    else slotDrag.changes.set(slot, slotDrag.selected);
-    cell.classList.toggle('drag-preview-on', slotDrag.selected);
-    cell.classList.toggle('drag-preview-off', !slotDrag.selected);
+    const existingIndex = slotDrag.path.indexOf(slot);
+    if (existingIndex >= 0) slotDrag.path.length = existingIndex + 1;
+    else slotDrag.path.push(slot);
+
+    slotDrag.previewed.forEach(previousSlot=>{
+      const previousCell=$(`#calendar .slot[data-slot="${previousSlot}"]`);
+      previousCell?.classList.remove('drag-preview-on','drag-preview-off');
+    });
+    slotDrag.previewed = new Set(slotDrag.path);
+    slotDrag.changes.clear();
+    const selectedSlots=ensureWeek()[slotDrag.playerId]||[];
+    slotDrag.path.forEach(pathSlot=>{
+      const pathCell=$(`#calendar .slot[data-slot="${pathSlot}"]`);
+      const currentlySelected=selectedSlots.includes(pathSlot);
+      if(currentlySelected!==slotDrag.selected)slotDrag.changes.set(pathSlot,slotDrag.selected);
+      pathCell?.classList.toggle('drag-preview-on',slotDrag.selected&&!currentlySelected);
+      pathCell?.classList.toggle('drag-preview-off',!slotDrag.selected&&currentlySelected);
+    });
   }
   function startSlotDrag(event) {
     const cell = event.target.closest('.slot');
@@ -73,7 +86,9 @@
       playerId: activePlayer,
       week: weekKey(),
       selected: !(ensureWeek()[activePlayer] || []).includes(cell.dataset.slot),
-      changes: new Map()
+      changes: new Map(),
+      path: [],
+      previewed: new Set()
     };
     markDraggedCell(cell);
   }
