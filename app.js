@@ -94,10 +94,10 @@
     if (!cell || event.button !== 0 || !activePlayer) return;
     event.preventDefault();
     cell.focus({ preventScroll:true });
-    cell.setPointerCapture?.(event.pointerId);
     slotDrag = {
       playerId: activePlayer,
       week: weekKey(),
+      pointerId: event.pointerId,
       selected: !(ensureWeek()[activePlayer] || []).includes(cell.dataset.slot),
       changes: new Map(),
       path: [],
@@ -106,12 +106,12 @@
     markDraggedCell(cell);
   }
   function continueSlotDrag(event) {
-    if (!slotDrag || !(event.buttons & 1)) return;
+    if (!slotDrag || event.pointerId !== slotDrag.pointerId) return;
     const pointedCell = document.elementFromPoint(event.clientX, event.clientY)?.closest('.slot');
     if (pointedCell) markDraggedCell(pointedCell);
   }
-  function finishSlotDrag() {
-    if (!slotDrag) return;
+  function finishSlotDrag(event) {
+    if (!slotDrag || event.pointerId !== slotDrag.pointerId) return;
     const { playerId, week, changes } = slotDrag;
     slotDrag = null;
     if (changes.size) saveSlotChanges(playerId, week, [...changes].map(([slot, selected]) => ({ slot, selected })));
