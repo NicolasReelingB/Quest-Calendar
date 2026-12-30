@@ -326,8 +326,10 @@
   function renderPlayers() {
     const picker=$('#playerPicker'); picker.replaceChildren();
     const form=$('#addPlayerForm');
-    form.hidden=cloudEnabled&&(!currentUser||!serverOnline);
+    form.hidden=cloudEnabled&&!currentUser;
+    form.querySelectorAll('input,button').forEach(control=>{control.disabled=cloudEnabled&&!serverOnline;});
     if (cloudEnabled&&!currentUser) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Sign in with your party account to join the roster.'; picker.append(note); return; }
+    if (cloudEnabled&&currentUser&&!serverOnline) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Waiting for the party link. If it stays disconnected, sign out and sign in again.'; picker.append(note); }
     if (!state.players.length) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Add your adventurer to start marking availability.'; picker.append(note); }
     const partyUsername=String(currentUser?.user_metadata?.party_username||'').trim();
     const playerNameInput=$('#playerName');
