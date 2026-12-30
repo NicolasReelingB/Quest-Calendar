@@ -50,7 +50,7 @@
           </div>
           <div class="players-row">
             <div class="player-picker" id="playerPicker" aria-label="Choose player"></div>
-            <form class="add-player" id="addPlayerForm"><label class="sr-only" for="playerName">Player name</label><input id="playerName" maxlength="24" placeholder="Add a player…" autocomplete="off"><button type="submit" aria-label="Add player">+</button></form>
+            <form class="add-player" id="addPlayerForm"><label class="sr-only" for="playerName">Adventurer name</label><input id="playerName" maxlength="24" placeholder="New adventurer name…" autocomplete="off"><button type="submit">Add adventurer</button></form>
           </div>
           <button class="text-button carry-button" id="carryLastWeek" type="button">Bring last week’s times forward for selected player</button>
           <div class="calendar-wrap"><div class="calendar" id="calendar" role="grid" aria-label="Weekly availability by day and hour"></div></div>
@@ -83,7 +83,7 @@
       <button class="auth-close" id="closeAuth" type="button" aria-label="Close sign-in dialog">×</button>
       <div class="eyebrow">PARTY ROSTER</div>
       <h2 id="authTitle">Join the party</h2>
-      <p>Use your email and password. Choose your party username when creating an account.</p>
+      <p>Use your email and password. Choose a party username when creating an account. If you already registered, sign in instead.</p>
       <label for="authUsername">Party username <span>(new accounts)</span></label>
       <input id="authUsername" type="text" maxlength="24" autocomplete="nickname" placeholder="Your adventurer name">
       <label for="authEmail">Email</label>
@@ -94,6 +94,7 @@
         <button class="auth-submit" id="authSignIn" type="button">Sign in</button>
         <button class="auth-submit secondary" id="authSignUp" type="button">Create account</button>
       </div>
+      <p class="auth-hint" id="authHint" aria-live="polite">If the email is already registered, sign in. Otherwise, check your inbox for confirmation.</p>
     </form>
   </dialog>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>

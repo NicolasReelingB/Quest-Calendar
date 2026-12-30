@@ -316,7 +316,7 @@
     $('#authDialog').close();
     $('#authPassword').value='';
     if(data.session)void syncAuthSession(data.session);
-    else tell('Check your email to confirm your account, then sign in.');
+    else tell('If this email is already registered, sign in. Otherwise, check your inbox for confirmation.');
   }
   async function startSignOut() {
     if(!supabaseClient)return;
