@@ -307,7 +307,10 @@
     const {data,error}=await supabaseClient.auth.signUp({
       email,
       password,
-      options:{data:{party_username:partyUsername}}
+      options:{
+        data:{party_username:partyUsername},
+        emailRedirectTo:`${location.origin}${location.pathname}`
+      }
     });
     if(error)return tell(error.message);
     $('#authDialog').close();
