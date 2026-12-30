@@ -264,6 +264,12 @@
     activePlayer=null;
     setConnection(null);
     render();
+    const loadingTimer=setTimeout(()=>{
+      if(requestId===authLoadRevision&&currentUser?.id===requestedUserId&&!serverOnline){
+        setConnection(false);
+        render();
+      }
+    },15000);
     try {
       const shared=await readSharedState();
       if(requestId!==authLoadRevision||currentUser?.id!==requestedUserId)return;
@@ -282,6 +288,8 @@
       setConnection(false);
       tell('Could not load the party. Check its Supabase setup.');
       console.error(error);
+    } finally {
+      clearTimeout(loadingTimer);
     }
   }
   let authLoadRevision=0;
