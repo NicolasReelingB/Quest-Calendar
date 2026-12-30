@@ -14,7 +14,7 @@
       <div class="topbar-actions">
         <div class="auth-controls" id="authControls" hidden>
           <span id="authIdentity"></span>
-          <button class="text-button auth-button" id="signIn" type="button">Sign in with Google</button>
+          <button class="text-button auth-button" id="openAuth" type="button">Sign in</button>
           <button class="text-button auth-button" id="signOut" type="button" hidden>Sign out</button>
         </div>
         <div class="local-tag checking" role="status" aria-live="polite"><i></i><span>CHECKING SCRYING LINK</span></div>
@@ -78,6 +78,24 @@
     </section>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog class="auth-dialog" id="authDialog" aria-labelledby="authTitle">
+    <form class="auth-form" id="authForm">
+      <button class="auth-close" id="closeAuth" type="button" aria-label="Close sign-in dialog">×</button>
+      <div class="eyebrow">PARTY ROSTER</div>
+      <h2 id="authTitle">Join the party</h2>
+      <p>Use your email and password. Choose your party username when creating an account.</p>
+      <label for="authUsername">Party username <span>(new accounts)</span></label>
+      <input id="authUsername" type="text" maxlength="24" autocomplete="nickname" placeholder="Your adventurer name">
+      <label for="authEmail">Email</label>
+      <input id="authEmail" type="email" autocomplete="email" required placeholder="you@example.com">
+      <label for="authPassword">Password</label>
+      <input id="authPassword" type="password" autocomplete="current-password" required placeholder="At least 8 characters">
+      <div class="auth-form-actions">
+        <button class="auth-submit" id="authSignIn" type="button">Sign in</button>
+        <button class="auth-submit secondary" id="authSignUp" type="button">Create account</button>
+      </div>
+    </form>
+  </dialog>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
   <script src="supabase-config.js"></script>
   <script src="app.js"></script>

@@ -236,7 +236,7 @@
   function updateAuthControls() {
     const controls=$('#authControls');
     controls.hidden=!cloudEnabled;
-    $('#signIn').hidden=Boolean(currentUser);
+    $('#openAuth').hidden=Boolean(currentUser);
     $('#signOut').hidden=!currentUser;
     $('#authIdentity').textContent=currentUser?.email||currentUser?.user_metadata?.name||'';
   }
@@ -268,6 +268,12 @@
       saveLocal();
       setConnection(true);
       render();
+      const partyUsername=String(session.user.user_metadata?.party_username||'').trim();
+      if(partyUsername&&!state.players.some(player=>player.ownerId===requestedUserId)) {
+        const existing=state.players.find(player=>player.name.toLowerCase()===partyUsername.toLowerCase());
+        if(existing) tell(`“${partyUsername}” is already on the roster; its owner needs to be linked to your account.`);
+        else addOwnedPlayer(partyUsername);
+      }
     } catch (error) {
       if(requestId!==authLoadRevision)return;
       setConnection(false);
@@ -276,10 +282,38 @@
     }
   }
   let authLoadRevision=0;
-  async function startGoogleSignIn() {
+  function authFormValues() {
+    return {
+      email:$('#authEmail').value.trim().toLowerCase(),
+      password:$('#authPassword').value,
+      partyUsername:$('#authUsername').value.trim()
+    };
+  }
+  async function startEmailSignIn() {
     if(!supabaseClient)return tell('Supabase Auth is not available on this page');
-    const {error}=await supabaseClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:`${location.origin}${location.pathname}${location.search}`}});
-    if(error)tell(error.message);
+    const {email,password}=authFormValues();
+    if(!email||!password)return tell('Enter your email and password');
+    const {data,error}=await supabaseClient.auth.signInWithPassword({email,password});
+    if(error)return tell(error.message);
+    $('#authDialog').close();
+    if(data.session)void syncAuthSession(data.session);
+  }
+  async function startEmailSignUp() {
+    if(!supabaseClient)return tell('Supabase Auth is not available on this page');
+    const {email,password,partyUsername}=authFormValues();
+    if(!partyUsername||partyUsername.length>24)return tell('Choose a party username (up to 24 characters)');
+    if(!email||!password)return tell('Enter your email and password');
+    if(password.length<8)return tell('Choose a password with at least 8 characters');
+    const {data,error}=await supabaseClient.auth.signUp({
+      email,
+      password,
+      options:{data:{party_username:partyUsername}}
+    });
+    if(error)return tell(error.message);
+    $('#authDialog').close();
+    $('#authPassword').value='';
+    if(data.session)void syncAuthSession(data.session);
+    else tell('Check your email to confirm your account, then sign in.');
   }
   async function startSignOut() {
     if(!supabaseClient)return;
@@ -290,8 +324,11 @@
     const picker=$('#playerPicker'); picker.replaceChildren();
     const form=$('#addPlayerForm');
     form.hidden=cloudEnabled&&(!currentUser||!serverOnline);
-    if (cloudEnabled&&!currentUser) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Sign in with Google to join the party.'; picker.append(note); return; }
-    if (!state.players.length) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Add your adventurer to start marking availability.'; picker.append(note); return; }
+    if (cloudEnabled&&!currentUser) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Sign in with your party account to join the roster.'; picker.append(note); return; }
+    if (!state.players.length) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Add your adventurer to start marking availability.'; picker.append(note); }
+    const partyUsername=String(currentUser?.user_metadata?.party_username||'').trim();
+    const playerNameInput=$('#playerName');
+    if(partyUsername&&!playerNameInput.value&&!state.players.some(player=>player.ownerId===currentUser?.id))playerNameInput.value=partyUsername;
     const remembered=state.players.find(p=>p.id===rememberedPlayer);
     if (remembered&&(!cloudEnabled||!currentUser||remembered.ownerId===currentUser.id)) activePlayer=remembered.id;
     else if (!state.players.some(p=>p.id===activePlayer)) activePlayer=(cloudEnabled?state.players.find(p=>p.ownerId===currentUser?.id):null)?.id||state.players[0].id;
@@ -339,6 +376,15 @@
     const current=(ensureWeek()[playerId]||[]).includes(id);
     saveSlotChanges(playerId, weekKey(), [{ slot:id, selected:!current }]);
   }
+  function addOwnedPlayer(name) {
+    const cleanName=String(name||'').trim();
+    if(!currentUser||!serverOnline||!cleanName||cleanName.length>24)return;
+    if(state.players.some(player=>player.name.toLowerCase()===cleanName.toLowerCase()))return tell('That party username already exists and needs to be linked to its account.');
+    const player={id:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,name:cleanName,ownerId:currentUser.id};
+    activePlayer=player.id;
+    rememberPlayer(player.id);
+    sendAction({type:'add-player',player},()=>state.players.push(player));
+  }
   function renderResults() {
     const results=$('#results');results.replaceChildren();
     const total=state.players.length;$('#resultSubhead').textContent=total?`${total} player${total===1?'':'s'} · continuous windows ranked by availability`:'Add players to see the best times';
@@ -365,13 +411,16 @@
     e.preventDefault();
     const input=$('#playerName');const name=input.value.trim();
     if(!name||!canEditPlayer({ownerId:currentUser?.id}))return;
-    if(state.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){tell('That player is already in the party');return;}
-    const player={id:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,name,ownerId:currentUser?.id};
-    activePlayer=player.id;rememberPlayer(player.id);input.value='';
-    sendAction({type:'add-player',player},()=>state.players.push(player));
-    tell(`${name} added to the party`);
+    if(state.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){tell('That party username already exists and needs to be linked to its account.');return;}
+    addOwnedPlayer(name);
+    input.value='';
+    tell(`${name} joined the party`);
   });
-  $('#signIn').addEventListener('click',startGoogleSignIn);
+  $('#openAuth').addEventListener('click',()=>$('#authDialog').showModal());
+  $('#closeAuth').addEventListener('click',()=>$('#authDialog').close());
+  $('#authForm').addEventListener('submit',event=>{event.preventDefault();void startEmailSignIn();});
+  $('#authSignIn').addEventListener('click',startEmailSignIn);
+  $('#authSignUp').addEventListener('click',startEmailSignUp);
   $('#signOut').addEventListener('click',startSignOut);
   const commonZones=['UTC','America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','Europe/Paris','Europe/Berlin','Asia/Dubai','Asia/Kolkata','Asia/Tokyo','Australia/Sydney','Pacific/Auckland'];
   const zones=[...new Set([timeZone,...commonZones])].filter(supportedTimeZone);
