@@ -125,14 +125,16 @@
   }
   function tell(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),1900); }
   function setConnection(online) {
-    serverOnline = online;
+    const checking = online === null;
+    serverOnline = online === true;
     const tag = $('.local-tag');
     if (!tag) return;
-    tag.classList.toggle('offline', !online);
-    tag.classList.remove('checking', 'local-only');
-    tag.querySelector('i').style.background = online ? '#9db77a' : '#d17c5b';
+    tag.classList.toggle('offline', !online && !checking);
+    tag.classList.toggle('checking', checking);
+    tag.classList.remove('local-only');
+    tag.querySelector('i').style.background = checking ? '#c29659' : online ? '#9db77a' : '#d17c5b';
     tag.querySelector('span').textContent = cloudEnabled
-      ? (!currentUser ? 'SIGN IN REQUIRED' : online ? 'SCRYING LINK ACTIVE' : 'SCRYING LINK LOST')
+      ? (!currentUser ? 'SIGN IN REQUIRED' : checking ? 'CHECKING SCRYING LINK' : online ? 'SCRYING LINK ACTIVE' : 'SCRYING LINK LOST')
       : 'LOCAL CHRONICLE';
     tag.classList.toggle('local-only', !cloudEnabled);
   }
@@ -260,7 +262,7 @@
     const requestedUserId=currentUser.id;
     state={players:[],weeks:{}};
     activePlayer=null;
-    serverOnline=false;
+    setConnection(null);
     render();
     try {
       const shared=await readSharedState();
