@@ -107,8 +107,8 @@
   }
   function continueSlotDrag(event) {
     if (!slotDrag || !(event.buttons & 1)) return;
-    const pointedElement = document.elementFromPoint(event.clientX, event.clientY);
-    markDraggedCell(pointedElement?.closest('.slot') || event.target.closest('.slot'));
+    const pointedCell = document.elementFromPoint(event.clientX, event.clientY)?.closest('.slot');
+    if (pointedCell) markDraggedCell(pointedCell);
   }
   function finishSlotDrag() {
     if (!slotDrag) return;
@@ -232,7 +232,6 @@
   function renderCalendar() {
     const grid=$('#calendar');grid.replaceChildren();
     grid.addEventListener('pointerdown', startSlotDrag);
-    grid.addEventListener('pointerover', continueSlotDrag);
     grid.addEventListener('pointermove', continueSlotDrag);
     grid.addEventListener('click', event => {
       const cell = event.target.closest('.slot');
