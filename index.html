@@ -11,7 +11,14 @@
   <main class="shell">
     <header class="topbar">
       <a class="brand" href="#" aria-label="Quest Calendar home"><span class="brand-mark">✦</span> QUEST<span>CALENDAR</span></a>
-      <div class="local-tag checking" role="status" aria-live="polite"><i></i><span>CHECKING SCRYING LINK</span></div>
+      <div class="topbar-actions">
+        <div class="auth-controls" id="authControls" hidden>
+          <span id="authIdentity"></span>
+          <button class="text-button auth-button" id="signIn" type="button">Sign in with Google</button>
+          <button class="text-button auth-button" id="signOut" type="button" hidden>Sign out</button>
+        </div>
+        <div class="local-tag checking" role="status" aria-live="polite"><i></i><span>CHECKING SCRYING LINK</span></div>
+      </div>
     </header>
 
     <section class="intro">
@@ -71,6 +78,7 @@
     </section>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
   <script src="supabase-config.js"></script>
   <script src="app.js"></script>
 </body>

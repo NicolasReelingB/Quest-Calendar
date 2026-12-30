@@ -30,6 +30,9 @@ footer{color:#9f9079}footer span{color:#d4a75f}.toast{background:#493522;color:#
 body{background:linear-gradient(180deg,rgba(17,14,12,.52),rgba(17,14,12,.72) 62%,rgba(17,14,12,.9)),url("assets/tavern-backdrop.png") center top/cover fixed,radial-gradient(ellipse at 50% -18%,#59402b 0,#251d17 43%,#15120f 100%)}
 .weekbar{background:linear-gradient(120deg,rgba(56,41,31,.94),rgba(43,33,25,.94))}.card{background:linear-gradient(145deg,rgba(48,37,30,.94),rgba(37,29,24,.94))}.tip-card{background:linear-gradient(135deg,rgba(89,67,43,.94),rgba(59,43,32,.94))}
 
+.topbar-actions{display:flex;align-items:center;gap:12px}.auth-controls{display:flex;align-items:center;gap:9px;color:#d7c6a6;font-size:11px}.auth-controls[hidden],.auth-controls button[hidden],.add-player[hidden]{display:none!important}.auth-button{border:1px solid #70543a;border-radius:4px;padding:7px 10px;color:#e7c487}.auth-button:hover{background:#3a2b1e}.party-member-name{min-width:0;overflow-wrap:anywhere}.rename-player{margin-left:auto;border:1px solid #70543a;border-radius:4px;background:#211a15;padding:4px 7px;color:#d8bb83;font:10px 'Crimson Text',serif;cursor:pointer}.rename-player:hover{border-color:#c29659;color:#e7c487}
+@media(max-width:560px){.topbar-actions{gap:6px}.auth-controls{gap:5px}.auth-controls #authIdentity{display:none}.auth-button{padding:6px 7px;font-size:9px}.local-tag{padding:6px 7px;font-size:7px;letter-spacing:.4px}}
+
 /* Touch-friendly calendar sizing for narrow browser viewports. */
 .day-name-compact{display:none}
 @media(max-width:560px){

@@ -35,9 +35,14 @@ function applyAction(state, action) {
     if (!p || typeof p.id !== 'string' || typeof p.name !== 'string' || !p.name.trim() || p.name.length > 24) throw new Error('Enter a valid player name.');
     if (state.players.some(x => x.name.toLowerCase() === p.name.trim().toLowerCase())) throw new Error('That player is already in the party.');
     state.players.push({ id:p.id, name:p.name.trim() });
+  } else if (action.type === 'rename-player') {
+    const player = state.players.find(p => p.id === action.playerId);
+    const name = String(action.name || '').trim();
+    if (!player || !name || name.length > 24) throw new Error('Enter a valid player name.');
+    if (state.players.some(p => p.id !== player.id && p.name.toLowerCase() === name.toLowerCase())) throw new Error('That player is already in the party.');
+    player.name = name;
   } else if (action.type === 'remove-player') {
-    state.players = state.players.filter(p => p.id !== action.playerId);
-    Object.values(state.weeks).forEach(week => { delete week[action.playerId]; });
+    throw new Error('Adventurers cannot be deleted.');
   } else if (action.type === 'toggle-slot') {
     const weekKey = String(action.week || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(weekKey) || !state.players.some(p => p.id === action.playerId) || !/^[0-6]-(?:[8-9]|1[0-9]|2[0-3])$/.test(action.slot)) throw new Error('Invalid availability slot.');

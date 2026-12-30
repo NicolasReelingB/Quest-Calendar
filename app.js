@@ -12,6 +12,12 @@
   let serverOnline = false;
   const cloud = window.QUEST_CALENDAR_SUPABASE || {};
   const cloudEnabled = Boolean(cloud.url && cloud.anonKey);
+  if (cloudEnabled) state = { players:[], weeks:{} };
+  const supabaseClient = cloudEnabled && window.supabase?.createClient
+    ? window.supabase.createClient(cloud.url, cloud.anonKey, { auth: { persistSession:true, autoRefreshToken:true, detectSessionInUrl:true } })
+    : null;
+  let authSession = null;
+  let currentUser = null;
   let weekStart = mondayOf(todayInTimeZone());
   let rememberedPlayer = loadRememberedPlayer();
   let activePlayer = state.players.some(player=>player.id===rememberedPlayer)
@@ -126,7 +132,7 @@
     tag.classList.remove('checking', 'local-only');
     tag.querySelector('i').style.background = online ? '#9db77a' : '#d17c5b';
     tag.querySelector('span').textContent = cloudEnabled
-      ? (online ? 'SCRYING LINK ACTIVE' : 'SCRYING LINK LOST')
+      ? (!currentUser ? 'SIGN IN REQUIRED' : online ? 'SCRYING LINK ACTIVE' : 'SCRYING LINK LOST')
       : 'LOCAL CHRONICLE';
     tag.classList.toggle('local-only', !cloudEnabled);
   }
@@ -139,7 +145,9 @@
       headers: {
         apikey: cloud.anonKey,
         'Content-Type': 'application/json',
-        ...(method === 'POST' ? { Prefer: 'resolution=merge-duplicates,return=minimal' } : {})
+        ...(authSession?.access_token ? { Authorization:`Bearer ${authSession.access_token}` } : {}),
+        ...(method === 'POST' ? { Prefer: 'resolution=merge-duplicates,return=minimal' } : {}),
+        ...(method === 'PATCH' ? { Prefer: 'return=minimal' } : {})
       },
       ...(body ? { body: JSON.stringify(body) } : {})
     });
@@ -150,10 +158,10 @@
   async function readSharedState() {
     if (cloudEnabled) {
       const [players, slots] = await Promise.all([
-        cloudRequest('quest_calendar_players?select=id%2Cname%2Ccreated_at&order=created_at.asc'),
+        cloudRequest('quest_calendar_players?select=id%2Cname%2Cowner_id%2Ccreated_at&order=created_at.asc'),
         cloudRequest('quest_calendar_availability?select=player_id%2Cweek_start%2Cday%2Chour')
       ]);
-      const shared = { players: players.map(({ id, name }) => ({ id, name })), weeks: {} };
+      const shared = { players: players.map(({ id, name, owner_id }) => ({ id, name, ownerId:owner_id })), weeks: {} };
       slots.forEach(({ player_id, week_start, day, hour }) => {
         shared.weeks[week_start] ||= {};
         shared.weeks[week_start][player_id] ||= [];
@@ -167,10 +175,10 @@
   }
   async function applyCloudAction(action) {
     if (action.type === 'add-player') {
-      return cloudRequest('quest_calendar_players', 'POST', { id: action.player.id, name: action.player.name });
+      return cloudRequest('quest_calendar_players', 'POST', { id: action.player.id, name: action.player.name, owner_id:currentUser.id });
     }
-    if (action.type === 'remove-player') {
-      return cloudRequest(`quest_calendar_players?id=eq.${encodeURIComponent(action.playerId)}`, 'DELETE');
+    if (action.type === 'rename-player') {
+      return cloudRequest(`quest_calendar_players?id=eq.${encodeURIComponent(action.playerId)}`, 'PATCH', { name:action.name });
     }
     if (action.type === 'clear-player-week') {
       return cloudRequest(`quest_calendar_availability?player_id=eq.${encodeURIComponent(action.playerId)}&week_start=eq.${action.week}`, 'DELETE');
@@ -193,6 +201,10 @@
     throw new Error('Unsupported shared planner change.');
   }
   function sendAction(action, localChange) {
+    if (cloudEnabled && (!currentUser || !serverOnline)) {
+      tell(currentUser ? 'Wait for the party link to reconnect before editing' : 'Sign in to edit the party');
+      return Promise.resolve();
+    }
     localChange?.();
     localRevision++;
     saveLocal();
@@ -217,17 +229,94 @@
     $('#timeZone').value = timeZone;
     renderPlayers(); renderParty(); renderCalendar(); renderResults();
   }
+  function canEditPlayer(player) {
+    if (!player) return false;
+    return !cloudEnabled || Boolean(currentUser && serverOnline && player.ownerId===currentUser.id);
+  }
+  function updateAuthControls() {
+    const controls=$('#authControls');
+    controls.hidden=!cloudEnabled;
+    $('#signIn').hidden=Boolean(currentUser);
+    $('#signOut').hidden=!currentUser;
+    $('#authIdentity').textContent=currentUser?.email||currentUser?.user_metadata?.name||'';
+  }
+  async function syncAuthSession(session) {
+    const previousUserId=currentUser?.id||null;
+    authSession=session||null;
+    currentUser=session?.user||null;
+    updateAuthControls();
+    if (!currentUser) {
+      authLoadRevision++;
+      state={players:[],weeks:{}};
+      activePlayer=null;
+      serverOnline=false;
+      render();
+      setConnection(false);
+      return;
+    }
+    if (previousUserId===currentUser.id && serverOnline) return;
+    const requestId=++authLoadRevision;
+    const requestedUserId=currentUser.id;
+    state={players:[],weeks:{}};
+    activePlayer=null;
+    serverOnline=false;
+    render();
+    try {
+      const shared=await readSharedState();
+      if(requestId!==authLoadRevision||currentUser?.id!==requestedUserId)return;
+      state=shared;
+      saveLocal();
+      setConnection(true);
+      render();
+    } catch (error) {
+      if(requestId!==authLoadRevision)return;
+      setConnection(false);
+      tell('Could not load the party. Check its Supabase setup.');
+      console.error(error);
+    }
+  }
+  let authLoadRevision=0;
+  async function startGoogleSignIn() {
+    if(!supabaseClient)return tell('Supabase Auth is not available on this page');
+    const {error}=await supabaseClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:`${location.origin}${location.pathname}${location.search}`}});
+    if(error)tell(error.message);
+  }
+  async function startSignOut() {
+    if(!supabaseClient)return;
+    const {error}=await supabaseClient.auth.signOut();
+    if(error)tell(error.message);
+  }
   function renderPlayers() {
     const picker=$('#playerPicker'); picker.replaceChildren();
-    if (!state.players.length) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Add players to start marking availability.'; picker.append(note); return; }
-    if (state.players.some(p=>p.id===rememberedPlayer)) activePlayer=rememberedPlayer;
-    else if (!state.players.some(p=>p.id===activePlayer)) activePlayer=state.players[0].id;
+    const form=$('#addPlayerForm');
+    form.hidden=cloudEnabled&&(!currentUser||!serverOnline);
+    if (cloudEnabled&&!currentUser) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Sign in with Google to join the party.'; picker.append(note); return; }
+    if (!state.players.length) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Add your adventurer to start marking availability.'; picker.append(note); return; }
+    const remembered=state.players.find(p=>p.id===rememberedPlayer);
+    if (remembered&&(!cloudEnabled||!currentUser||remembered.ownerId===currentUser.id)) activePlayer=remembered.id;
+    else if (!state.players.some(p=>p.id===activePlayer)) activePlayer=(cloudEnabled?state.players.find(p=>p.ownerId===currentUser?.id):null)?.id||state.players[0].id;
     state.players.forEach(p=>{ const b=document.createElement('button'); b.className=`player-chip${p.id===activePlayer?' active':''}`; b.textContent=p.name; b.type='button'; b.addEventListener('click',()=>{activePlayer=p.id;rememberPlayer(p.id);render();}); picker.append(b); });
   }
   function renderParty() {
     $('#partyCount').textContent=state.players.length;
     const list=$('#partyList'); list.replaceChildren();
-    state.players.forEach((p,i)=>{const row=document.createElement('div');row.className='party-member';const avatar=document.createElement('span');avatar.className='avatar';avatar.style.background=COLORS[i%COLORS.length];avatar.textContent=p.name.trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();const name=document.createElement('span');name.textContent=p.name;const remove=document.createElement('button');remove.className='remove-player';remove.type='button';remove.setAttribute('aria-label',`Remove ${p.name}`);remove.textContent='×';remove.addEventListener('click',()=>{sendAction({type:'remove-player',playerId:p.id},()=>{state.players=state.players.filter(x=>x.id!==p.id);Object.values(state.weeks).forEach(w=>delete w[p.id]);});if(activePlayer===p.id){activePlayer=state.players.find(x=>x.id!==p.id)?.id||null;rememberPlayer(activePlayer);}});row.append(avatar,name,remove);list.append(row);});
+    state.players.forEach((p,i)=>{
+      const row=document.createElement('div');row.className='party-member';
+      const avatar=document.createElement('span');avatar.className='avatar';avatar.style.background=COLORS[i%COLORS.length];avatar.textContent=p.name.trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();
+      const name=document.createElement('span');name.className='party-member-name';name.textContent=p.name;
+      row.append(avatar,name);
+      if (canEditPlayer(p)) {
+        const rename=document.createElement('button');rename.className='rename-player';rename.type='button';rename.textContent='Rename';rename.setAttribute('aria-label',`Rename ${p.name}`);
+        rename.addEventListener('click',()=>{
+          const nextName=window.prompt('Rename your adventurer:',p.name)?.trim();
+          if(!nextName||nextName===p.name)return;
+          if(state.players.some(other=>other.id!==p.id&&other.name.toLowerCase()===nextName.toLowerCase()))return tell('That adventurer name is already in the party');
+          sendAction({type:'rename-player',playerId:p.id,name:nextName},()=>{p.name=nextName;});
+        });
+        row.append(rename);
+      }
+      list.append(row);
+    });
   }
   function renderCalendar() {
     const grid=$('#calendar');grid.replaceChildren();
@@ -242,11 +331,11 @@
     DAYS.forEach((day,i)=>{const d=dayDate(i);const head=document.createElement('div');head.className=`cal-head${keyFor(d)===keyFor(now)?' today':''}`;head.setAttribute('aria-label',`${day} ${d.getDate()}`);head.innerHTML=`<span class="day-name-wide">${day.slice(0,3).toUpperCase()} ${d.getDate()}</span><span class="day-name-compact">${day.slice(0,2).toUpperCase()} ${d.getDate()}</span>`;grid.append(head);});
     HOURS.forEach(hour=>{
       const label=document.createElement('div');label.className=`time-label${hour%2===0?' major':''}`;label.textContent=hour%2===0?timeLabel(hour):'';grid.append(label);
-      DAYS.forEach((_,day)=>{const cell=document.createElement('button');cell.type='button';const id=slotId(day,hour);const votes=getVotes(day,hour);const names=availablePlayers(day,hour).map(player=>player.name);const selected=activePlayer && (ensureWeek()[activePlayer]||[]).includes(id);const detail=`${shortDate(dayDate(day))}, ${timeLabel(hour)} to ${timeLabel(hour+1)}: ${votes} of ${state.players.length} available. Available: ${names.length?names.join(', '):'no one'}.`;cell.dataset.slot=id;cell.className=`slot${selected?' selected':''}${state.players.length>0&&votes===state.players.length?' overlap':''}`;cell.setAttribute('role','gridcell');cell.setAttribute('aria-label',detail);cell.title=detail;cell.disabled=!activePlayer;grid.append(cell);});
+      DAYS.forEach((_,day)=>{const cell=document.createElement('button');cell.type='button';const id=slotId(day,hour);const votes=getVotes(day,hour);const names=availablePlayers(day,hour).map(player=>player.name);const selected=activePlayer && (ensureWeek()[activePlayer]||[]).includes(id);const detail=`${shortDate(dayDate(day))}, ${timeLabel(hour)} to ${timeLabel(hour+1)}: ${votes} of ${state.players.length} available. Available: ${names.length?names.join(', '):'no one'}.`;cell.dataset.slot=id;cell.className=`slot${selected?' selected':''}${state.players.length>0&&votes===state.players.length?' overlap':''}`;cell.setAttribute('role','gridcell');cell.setAttribute('aria-label',detail);cell.title=detail;cell.disabled=!canEditPlayer(state.players.find(player=>player.id===activePlayer));grid.append(cell);});
     });
   }
   function toggleSlot(playerId,id) {
-    if(!playerId)return;
+    if(!playerId||!canEditPlayer(state.players.find(player=>player.id===playerId)))return;
     const current=(ensureWeek()[playerId]||[]).includes(id);
     saveSlotChanges(playerId, weekKey(), [{ slot:id, selected:!current }]);
   }
@@ -272,7 +361,18 @@
     if(!eligible.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent=`No suggested windows are at least ${minimum} hour${minimum===1?'':'s'} long. Try a shorter session length.`;results.append(empty);return;}
     eligible.slice(0,8).forEach((s,i)=>{const row=document.createElement('div');row.className=`result-row${i===0?' best':''}`;const rank=document.createElement('span');rank.className='result-rank';rank.textContent=String(i+1).padStart(2,'0');const info=document.createElement('div');const date=document.createElement('div');date.className='result-date';date.textContent=prettyDate(dayDate(s.day),{weekday:'long',month:'short',day:'numeric'});const time=document.createElement('div');time.className='result-time';time.textContent=`${timeLabel(s.startHour)} – ${timeLabel(s.endHour)}`;const common=state.players.filter(player=>s.hours.every(hour=>(ensureWeek()[player.id]||[]).includes(slotId(s.day,hour))));const commonIds=new Set(common.map(player=>player.id));const changes=s.hours.map(hour=>{const names=state.players.filter(player=>!commonIds.has(player.id)&&(ensureWeek()[player.id]||[]).includes(slotId(s.day,hour))).map(player=>player.name);return names.length?`${timeLabel(hour)}–${timeLabel(hour+1)} ${names.join(', ')}`:null;}).filter(Boolean);const attendees=document.createElement('div');attendees.className='result-players';attendees.textContent=common.length?`Available throughout: ${common.map(player=>player.name).join(', ')}${changes.length?`. By hour: ${changes.join('; ')}.`:'.'}`:`Available by hour: ${changes.join('; ')}.`;info.append(date,time,attendees);const votes=document.createElement('span');votes.className='result-votes';votes.textContent=`${s.votes} / ${total} free`;row.append(rank,info,votes);results.append(row);});
   }
-  $('#addPlayerForm').addEventListener('submit',e=>{e.preventDefault();const input=$('#playerName');const name=input.value.trim();if(!name)return;if(state.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){tell('That player is already in the party');return;}const player={id:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,name};activePlayer=player.id;rememberPlayer(player.id);input.value='';sendAction({type:'add-player',player},()=>state.players.push(player));tell(`${name} added to the party`);});
+  $('#addPlayerForm').addEventListener('submit',e=>{
+    e.preventDefault();
+    const input=$('#playerName');const name=input.value.trim();
+    if(!name||!canEditPlayer({ownerId:currentUser?.id}))return;
+    if(state.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){tell('That player is already in the party');return;}
+    const player={id:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,name,ownerId:currentUser?.id};
+    activePlayer=player.id;rememberPlayer(player.id);input.value='';
+    sendAction({type:'add-player',player},()=>state.players.push(player));
+    tell(`${name} added to the party`);
+  });
+  $('#signIn').addEventListener('click',startGoogleSignIn);
+  $('#signOut').addEventListener('click',startSignOut);
   const commonZones=['UTC','America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','Europe/Paris','Europe/Berlin','Asia/Dubai','Asia/Kolkata','Asia/Tokyo','Australia/Sydney','Pacific/Auckland'];
   const zones=[...new Set([timeZone,...commonZones])].filter(supportedTimeZone);
   zones.forEach(zone=>{const option=document.createElement('option');option.value=zone;option.textContent=zone.replaceAll('_',' ');$('#timeZone').append(option);});
@@ -285,7 +385,7 @@
     copyText(`Quest Calendar shortlist (${timeZone})\n${rows.join('\n')}`);
   });
   $('#carryLastWeek').addEventListener('click',()=>{
-    if(!activePlayer)return tell('Choose a player first');
+    if(!activePlayer||!canEditPlayer(state.players.find(player=>player.id===activePlayer)))return tell('Choose your adventurer first');
     const previous=new Date(weekStart);previous.setUTCDate(previous.getUTCDate()-7);
     const source=state.weeks[keyFor(previous)]?.[activePlayer]||[];
     const current=ensureWeek()[activePlayer]||[];
@@ -298,7 +398,7 @@
   $('#nextWeek').addEventListener('click',()=>{weekStart.setUTCDate(weekStart.getUTCDate()+7);render();});
   $('#thisWeek').addEventListener('click',()=>{weekStart=mondayOf(todayInTimeZone());render();});
   $('#clearWeek').addEventListener('click',()=>{
-    if (!activePlayer) return;
+    if (!activePlayer||!canEditPlayer(state.players.find(player=>player.id===activePlayer))) return tell('Choose your adventurer first');
     const playerId = activePlayer;
     const week = weekKey();
     sendAction({type:'clear-player-week',playerId,week},()=>{
@@ -308,16 +408,23 @@
   });
   window.addEventListener('pointerup', finishSlotDrag);
   window.addEventListener('pointercancel', finishSlotDrag);
+  updateAuthControls();
   render();
   if (cloudEnabled) {
-    const revision=localRevision;
-    readSharedState().then(shared=>{setConnection(true);if(revision===localRevision&&!pendingWrites&&!slotDrag){state=shared;saveLocal();render();}}).catch(error=>{setConnection(false);tell('Online planner setup needs attention');console.error(error);});
+    if(!supabaseClient){setConnection(false);tell('Supabase Auth could not load');}
+    else {
+      supabaseClient.auth.onAuthStateChange((_event,session)=>setTimeout(()=>{void syncAuthSession(session);},0));
+      supabaseClient.auth.getSession().then(({data,error})=>{
+        if(error){setConnection(false);tell('Could not restore your sign-in');return;}
+        void syncAuthSession(data.session);
+      });
+    }
   } else {
     const revision=localRevision;
     fetch('/api/state').then(response=>{if(!response.ok)throw new Error();return response.json();}).then(shared=>{setConnection(true);if(revision===localRevision&&!pendingWrites&&!slotDrag){state=shared;saveLocal();render();}}).catch(()=>setConnection(false));
   }
   setInterval(async()=>{
-    if(!serverOnline||pendingWrites||slotDrag||pollInFlight)return;
+    if(!serverOnline||(cloudEnabled&&!currentUser)||pendingWrites||slotDrag||pollInFlight)return;
     pollInFlight=true;const revision=localRevision;
     try{const shared=await readSharedState();if(revision===localRevision&&!pendingWrites&&!slotDrag&&JSON.stringify(shared)!==JSON.stringify(state)){state=shared;saveLocal();render();}}
     catch(_){setConnection(false);}

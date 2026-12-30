@@ -1,8 +1,8 @@
 # Quest Calendar
 
-A weekly availability planner for a D&D group. The static site is hosted on GitHub Pages and uses Supabase for one shared online schedule. Anyone with the site link can read and edit the planner.
+A weekly availability planner for a D&D group. The static site is hosted on GitHub Pages and uses Supabase for one shared online schedule. Google sign-in is required to join the party.
 
-Anyone with the link can change any player’s availability, add or remove players, and clear a week. Players are stored as individual rows, with each selected hour stored separately. The app combines adjacent hours with the same availability count into continuous suggested windows. The table has no sign-in, group separation, or per-player permissions. Do not put private information in player names. Supabase’s publishable/anon key is visible to visitors by design; database access is controlled by the project policies.
+Signed-in party members can see the shared schedule, add their own adventurer, rename their own adventurers, and change only their own availability. Adventurers cannot be deleted in the app. Supabase row-level security enforces these rules. Players are stored as individual rows, with each selected hour stored separately. The app combines adjacent hours with the same availability count into continuous suggested windows. Supabase’s publishable key is visible to visitors by design; database access is controlled by the project policies.
 
 The browser refreshes shared state every 2.5 seconds. Individual player and availability rows reduce collisions when multiple people edit at once.
 
