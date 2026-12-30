@@ -1,5 +1,6 @@
 (() => {
   const STORE_KEY = 'quest-calendar-v1';
+  const ACTIVE_PLAYER_KEY = 'quest-calendar-active-player-v1';
   const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const HOURS = Array.from({ length: 16 }, (_, i) => i + 8); // 08:00–23:00
   const COLORS = ['#e8eee2', '#eee8df', '#e6ebef', '#eee5e8', '#e8e7ef', '#ecebdc'];
@@ -12,7 +13,10 @@
   const cloud = window.QUEST_CALENDAR_SUPABASE || {};
   const cloudEnabled = Boolean(cloud.url && cloud.anonKey);
   let weekStart = mondayOf(todayInTimeZone());
-  let activePlayer = state.players[0]?.id || null;
+  let rememberedPlayer = loadRememberedPlayer();
+  let activePlayer = state.players.some(player=>player.id===rememberedPlayer)
+    ? rememberedPlayer
+    : state.players[0]?.id || null;
   let toastTimer;
   let actionQueue = Promise.resolve();
   let pendingWrites = 0;
@@ -24,6 +28,14 @@
     return { players: [], weeks: {} };
   }
   function saveLocal() { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+  function loadRememberedPlayer() { try { return localStorage.getItem(ACTIVE_PLAYER_KEY); } catch (_) { return null; } }
+  function rememberPlayer(playerId) {
+    rememberedPlayer = playerId || null;
+    try {
+      if (rememberedPlayer) localStorage.setItem(ACTIVE_PLAYER_KEY, rememberedPlayer);
+      else localStorage.removeItem(ACTIVE_PLAYER_KEY);
+    } catch (_) {}
+  }
   function todayInTimeZone() { const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value])); return new Date(Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day))); }
   function mondayOf(date) { const d = new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d; }
   function keyFor(date) { return `${date.getUTCFullYear()}-${String(date.getUTCMonth()+1).padStart(2,'0')}-${String(date.getUTCDate()).padStart(2,'0')}`; }
@@ -208,13 +220,14 @@
   function renderPlayers() {
     const picker=$('#playerPicker'); picker.replaceChildren();
     if (!state.players.length) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Add players to start marking availability.'; picker.append(note); return; }
-    if (!state.players.some(p=>p.id===activePlayer)) activePlayer=state.players[0].id;
-    state.players.forEach(p=>{ const b=document.createElement('button'); b.className=`player-chip${p.id===activePlayer?' active':''}`; b.textContent=p.name; b.type='button'; b.addEventListener('click',()=>{activePlayer=p.id;render();}); picker.append(b); });
+    if (state.players.some(p=>p.id===rememberedPlayer)) activePlayer=rememberedPlayer;
+    else if (!state.players.some(p=>p.id===activePlayer)) activePlayer=state.players[0].id;
+    state.players.forEach(p=>{ const b=document.createElement('button'); b.className=`player-chip${p.id===activePlayer?' active':''}`; b.textContent=p.name; b.type='button'; b.addEventListener('click',()=>{activePlayer=p.id;rememberPlayer(p.id);render();}); picker.append(b); });
   }
   function renderParty() {
     $('#partyCount').textContent=state.players.length;
     const list=$('#partyList'); list.replaceChildren();
-    state.players.forEach((p,i)=>{const row=document.createElement('div');row.className='party-member';const avatar=document.createElement('span');avatar.className='avatar';avatar.style.background=COLORS[i%COLORS.length];avatar.textContent=p.name.trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();const name=document.createElement('span');name.textContent=p.name;const remove=document.createElement('button');remove.className='remove-player';remove.type='button';remove.setAttribute('aria-label',`Remove ${p.name}`);remove.textContent='×';remove.addEventListener('click',()=>{sendAction({type:'remove-player',playerId:p.id},()=>{state.players=state.players.filter(x=>x.id!==p.id);Object.values(state.weeks).forEach(w=>delete w[p.id]);});if(activePlayer===p.id)activePlayer=state.players.find(x=>x.id!==p.id)?.id||null;});row.append(avatar,name,remove);list.append(row);});
+    state.players.forEach((p,i)=>{const row=document.createElement('div');row.className='party-member';const avatar=document.createElement('span');avatar.className='avatar';avatar.style.background=COLORS[i%COLORS.length];avatar.textContent=p.name.trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();const name=document.createElement('span');name.textContent=p.name;const remove=document.createElement('button');remove.className='remove-player';remove.type='button';remove.setAttribute('aria-label',`Remove ${p.name}`);remove.textContent='×';remove.addEventListener('click',()=>{sendAction({type:'remove-player',playerId:p.id},()=>{state.players=state.players.filter(x=>x.id!==p.id);Object.values(state.weeks).forEach(w=>delete w[p.id]);});if(activePlayer===p.id){activePlayer=state.players.find(x=>x.id!==p.id)?.id||null;rememberPlayer(activePlayer);}});row.append(avatar,name,remove);list.append(row);});
   }
   function renderCalendar() {
     const grid=$('#calendar');grid.replaceChildren();
@@ -260,7 +273,7 @@
     if(!eligible.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent=`No suggested windows are at least ${minimum} hour${minimum===1?'':'s'} long. Try a shorter session length.`;results.append(empty);return;}
     eligible.slice(0,8).forEach((s,i)=>{const row=document.createElement('div');row.className=`result-row${i===0?' best':''}`;const rank=document.createElement('span');rank.className='result-rank';rank.textContent=String(i+1).padStart(2,'0');const info=document.createElement('div');const date=document.createElement('div');date.className='result-date';date.textContent=prettyDate(dayDate(s.day),{weekday:'long',month:'short',day:'numeric'});const time=document.createElement('div');time.className='result-time';time.textContent=`${timeLabel(s.startHour)} – ${timeLabel(s.endHour)}`;const common=state.players.filter(player=>s.hours.every(hour=>(ensureWeek()[player.id]||[]).includes(slotId(s.day,hour))));const commonIds=new Set(common.map(player=>player.id));const changes=s.hours.map(hour=>{const names=state.players.filter(player=>!commonIds.has(player.id)&&(ensureWeek()[player.id]||[]).includes(slotId(s.day,hour))).map(player=>player.name);return names.length?`${timeLabel(hour)}–${timeLabel(hour+1)} ${names.join(', ')}`:null;}).filter(Boolean);const attendees=document.createElement('div');attendees.className='result-players';attendees.textContent=common.length?`Available throughout: ${common.map(player=>player.name).join(', ')}${changes.length?`. By hour: ${changes.join('; ')}.`:'.'}`:`Available by hour: ${changes.join('; ')}.`;info.append(date,time,attendees);const votes=document.createElement('span');votes.className='result-votes';votes.textContent=`${s.votes} / ${total} free`;row.append(rank,info,votes);results.append(row);});
   }
-  $('#addPlayerForm').addEventListener('submit',e=>{e.preventDefault();const input=$('#playerName');const name=input.value.trim();if(!name)return;if(state.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){tell('That player is already in the party');return;}const player={id:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,name};activePlayer=player.id;input.value='';sendAction({type:'add-player',player},()=>state.players.push(player));tell(`${name} added to the party`);});
+  $('#addPlayerForm').addEventListener('submit',e=>{e.preventDefault();const input=$('#playerName');const name=input.value.trim();if(!name)return;if(state.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){tell('That player is already in the party');return;}const player={id:globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,name};activePlayer=player.id;rememberPlayer(player.id);input.value='';sendAction({type:'add-player',player},()=>state.players.push(player));tell(`${name} added to the party`);});
   const commonZones=['UTC','America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','Europe/Paris','Europe/Berlin','Asia/Dubai','Asia/Kolkata','Asia/Tokyo','Australia/Sydney','Pacific/Auckland'];
   const zones=[...new Set([timeZone,...commonZones])].filter(supportedTimeZone);
   zones.forEach(zone=>{const option=document.createElement('option');option.value=zone;option.textContent=zone.replaceAll('_',' ');$('#timeZone').append(option);});
