@@ -149,6 +149,7 @@
         ...(method === 'POST' ? { Prefer: 'resolution=merge-duplicates,return=minimal' } : {}),
         ...(method === 'PATCH' ? { Prefer: 'return=minimal' } : {})
       },
+      signal:AbortSignal.timeout(15000),
       ...(body ? { body: JSON.stringify(body) } : {})
     });
     if (!response.ok) throw new Error('Could not reach the shared planner database.');
@@ -327,9 +328,13 @@
     const picker=$('#playerPicker'); picker.replaceChildren();
     const form=$('#addPlayerForm');
     form.hidden=cloudEnabled&&!currentUser;
-    form.querySelectorAll('input,button').forEach(control=>{control.disabled=cloudEnabled&&!serverOnline;});
     if (cloudEnabled&&!currentUser) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Sign in with your party account to join the roster.'; picker.append(note); return; }
-    if (cloudEnabled&&currentUser&&!serverOnline) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Waiting for the party link. If it stays disconnected, sign out and sign in again.'; picker.append(note); }
+    if (cloudEnabled&&currentUser&&!serverOnline) {
+      const note=document.createElement('span'); note.className='step-note'; note.textContent='Party link is disconnected; adding is paused.';
+      const retry=document.createElement('button'); retry.className='text-button retry-link'; retry.type='button'; retry.textContent='Retry connection';
+      retry.addEventListener('click',()=>void syncAuthSession(authSession));
+      picker.append(note,retry);
+    }
     if (!state.players.length) { const note=document.createElement('span'); note.className='step-note'; note.textContent='Add your adventurer to start marking availability.'; picker.append(note); }
     const partyUsername=String(currentUser?.user_metadata?.party_username||'').trim();
     const playerNameInput=$('#playerName');
@@ -415,7 +420,9 @@
   $('#addPlayerForm').addEventListener('submit',e=>{
     e.preventDefault();
     const input=$('#playerName');const name=input.value.trim();
-    if(!name||!canEditPlayer({ownerId:currentUser?.id}))return;
+    if(!name)return;
+    if(cloudEnabled&&!serverOnline){tell('Wait for the party link to reconnect, then try again.');return;}
+    if(!canEditPlayer({ownerId:currentUser?.id})){tell('Sign in to add an adventurer.');return;}
     if(state.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){tell('That party username already exists and needs to be linked to its account.');return;}
     addOwnedPlayer(name);
     input.value='';
