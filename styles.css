@@ -29,3 +29,21 @@ footer{color:#9f9079}footer span{color:#d4a75f}.toast{background:#493522;color:#
 .slot.selected.drag-preview-off{background:#70423a;border-color:#d18970;box-shadow:inset 0 0 0 1px #d18970}
 body{background:linear-gradient(180deg,rgba(17,14,12,.52),rgba(17,14,12,.72) 62%,rgba(17,14,12,.9)),url("assets/tavern-backdrop.png") center top/cover fixed,radial-gradient(ellipse at 50% -18%,#59402b 0,#251d17 43%,#15120f 100%)}
 .weekbar{background:linear-gradient(120deg,rgba(56,41,31,.94),rgba(43,33,25,.94))}.card{background:linear-gradient(145deg,rgba(48,37,30,.94),rgba(37,29,24,.94))}.tip-card{background:linear-gradient(135deg,rgba(89,67,43,.94),rgba(59,43,32,.94))}
+
+/* Touch-friendly calendar sizing for narrow browser viewports. */
+.day-name-compact{display:none}
+@media(max-width:560px){
+  .shell{width:100%;padding-left:8px;padding-right:8px}
+  .availability-card,.results-card{padding-left:8px;padding-right:8px}
+  .calendar-wrap{width:100%;overflow:hidden;touch-action:pan-y}
+  .calendar{width:100%;min-width:0;grid-template-columns:32px repeat(7,minmax(0,1fr));grid-template-rows:35px repeat(16,30px)}
+  .cal-head,.time-head{font-size:8px;letter-spacing:0;white-space:nowrap}
+  .day-name-wide{display:none}.day-name-compact{display:inline}
+  .time-label{font-size:8px;padding-top:4px}
+  .slot{min-width:0;margin:1px;border-radius:3px;touch-action:none;user-select:none;-webkit-user-select:none}
+}
+@media(max-width:360px){
+  .calendar{grid-template-columns:28px repeat(7,minmax(0,1fr));grid-template-rows:33px repeat(16,28px)}
+  .cal-head,.time-head{font-size:7px}
+  .time-label{font-size:7px}
+}

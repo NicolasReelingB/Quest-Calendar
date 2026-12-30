@@ -82,6 +82,7 @@
     if (!cell || event.button !== 0 || !activePlayer) return;
     event.preventDefault();
     cell.focus({ preventScroll:true });
+    cell.setPointerCapture?.(event.pointerId);
     slotDrag = {
       playerId: activePlayer,
       week: weekKey(),
@@ -94,7 +95,8 @@
   }
   function continueSlotDrag(event) {
     if (!slotDrag || !(event.buttons & 1)) return;
-    markDraggedCell(event.target.closest('.slot'));
+    const pointedElement = document.elementFromPoint(event.clientX, event.clientY);
+    markDraggedCell(pointedElement?.closest('.slot') || event.target.closest('.slot'));
   }
   function finishSlotDrag() {
     if (!slotDrag) return;
@@ -218,13 +220,14 @@
     const grid=$('#calendar');grid.replaceChildren();
     grid.addEventListener('pointerdown', startSlotDrag);
     grid.addEventListener('pointerover', continueSlotDrag);
+    grid.addEventListener('pointermove', continueSlotDrag);
     grid.addEventListener('click', event => {
       const cell = event.target.closest('.slot');
       if (cell && event.detail === 0) toggleSlot(activePlayer, cell.dataset.slot);
     });
     const corner=document.createElement('div');corner.className='time-head';corner.textContent='TIME';grid.append(corner);
     const now=todayInTimeZone();
-    DAYS.forEach((day,i)=>{const d=dayDate(i);const head=document.createElement('div');head.className=`cal-head${keyFor(d)===keyFor(now)?' today':''}`;head.textContent=`${day.toUpperCase()} ${d.getDate()}`;grid.append(head);});
+    DAYS.forEach((day,i)=>{const d=dayDate(i);const head=document.createElement('div');head.className=`cal-head${keyFor(d)===keyFor(now)?' today':''}`;head.setAttribute('aria-label',`${day} ${d.getDate()}`);head.innerHTML=`<span class="day-name-wide">${day.slice(0,3).toUpperCase()} ${d.getDate()}</span><span class="day-name-compact">${day.slice(0,2).toUpperCase()} ${d.getDate()}</span>`;grid.append(head);});
     HOURS.forEach(hour=>{
       const label=document.createElement('div');label.className=`time-label${hour%2===0?' major':''}`;label.textContent=hour%2===0?timeLabel(hour):'';grid.append(label);
       DAYS.forEach((_,day)=>{const cell=document.createElement('button');cell.type='button';const id=slotId(day,hour);const votes=getVotes(day,hour);const names=availablePlayers(day,hour).map(player=>player.name);const selected=activePlayer && (ensureWeek()[activePlayer]||[]).includes(id);const detail=`${shortDate(dayDate(day))}, ${timeLabel(hour)} to ${timeLabel(hour+1)}: ${votes} of ${state.players.length} available. Available: ${names.length?names.join(', '):'no one'}.`;cell.dataset.slot=id;cell.className=`slot${selected?' selected':''}${state.players.length>0&&votes===state.players.length?' overlap':''}`;cell.setAttribute('role','gridcell');cell.setAttribute('aria-label',detail);cell.title=detail;cell.disabled=!activePlayer;grid.append(cell);});
